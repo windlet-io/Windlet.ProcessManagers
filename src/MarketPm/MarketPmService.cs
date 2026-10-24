@@ -17,7 +17,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
 {
     private readonly TelemetryWatch _watch = new(TimeSpan.FromSeconds(settings.PulseFreshSeconds));
     private readonly DispatchLedger _ledger = new(TimeSpan.FromSeconds(settings.ResendSeconds));
-    // One look pending at most: the events that arrive together, or while a look runs, make one more look.
+    // One look pending at most: the events that arrive together, or during a look or its settle wait, make one more look.
     private readonly Channel<string> _wake = Channel.CreateBounded<string>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
     /// <summary>The sends that failed since the start: each is tried again on a later look.</summary>

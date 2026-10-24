@@ -15,8 +15,8 @@ since the last look ended, for what time decides (a silence, a deadline, a stop'
 type; `JobQueuedV1`, `JobFailedV1`, `JobStoppedV1`, `NodeFactReportedV1`, `NodeStateChangedV1`, `NodeRegisteredV1`,
 `NodeKeyReplacedV1` and `NodeKeyRevokedV1` wake it, everything else is ignored). An event is only the signal of WHEN: every
 look reads the whole board, so what happened while it was down or not subscribed is read on the first look after, and
-each confirmed subscription (on start, after a drop) makes one. Events that arrive together, or during a look, make one
-more look; never two at once.
+each confirmed subscription (on start, after a drop) makes one. Events that arrive together, or during a look or its
+settle wait, make one more look, `SettleMilliseconds` after the look before it ends; never two at once.
 
 | Decision | Command |
 | --- | --- |
