@@ -110,7 +110,7 @@ public class PlatformApiClientTests
         _wire.Board = board.ToJsonString();
         var clock = new FakeTimeProvider(Now);
         var service = Service(clock);
-        Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty, "trusted from here");
+        Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty, "the telemetry counted as current from here");
 
         _wire.BoardStatus = HttpStatusCode.ServiceUnavailable;
         clock.Advance(TimeSpan.FromSeconds(100));
@@ -121,6 +121,12 @@ public class PlatformApiClientTests
         board["telemetry"]!["pulse_at"] = "2026-10-24T08:01:38Z";
         _wire.Board = board.ToJsonString();
         Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty, "not lost: the silence is counted again from the first read");
+
+        // A whole bound of good reads later, a node still silent is lost.
+        clock.Advance(TimeSpan.FromSeconds(90));
+        board["telemetry"]!["pulse_at"] = "2026-10-24T08:03:08Z";
+        _wire.Board = board.ToJsonString();
+        Assert.That((await service.TickAsync(CancellationToken.None)).Single().Schema, Is.EqualTo("mark-node-lost"));
     }
 
     private MarketPmService Service(FakeTimeProvider? clock = null) => new(_api, _settings, clock ?? new FakeTimeProvider(Now), NullLogger<MarketPmService>.Instance);
