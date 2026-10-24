@@ -5,11 +5,18 @@ platform only through Windlet.Api's queries and acts only through its commands, 
 
 ## market-pm (`src/MarketPm`)
 
-The market's clock. Every `TickSeconds` it reads `get-market-board` on the platform's tenant (every live order with its
+The market's clock. On each look it reads `get-market-board` on the platform's tenant (every live order with its
 floors, every node with its state and latest readings, the telemetry's pulse), decides, and sends the market's
 platform-scope commands on each account's route, naming itself as who each is for (`X-On-Behalf-Of: system:market-pm`).
-It holds no subscription: reading the whole board on every tick is its alignment, so nothing that happened while it was
-down is missed.
+
+It looks on start, `SettleMilliseconds` after one of the market's events, and at the latest every `TickSeconds`, for what
+time decides (a silence, a deadline, a stop's grace). The events come on a LIVE KurrentDB subscription from the end of
+`$all`, filtered on the server to `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event
+type; `JobQueuedV1`, `JobFailedV1`, `JobStoppedV1`, `NodeFactReportedV1`, `NodeStateChangedV1`, `NodeRegisteredV1`,
+`NodeKeyReplacedV1` and `NodeKeyRevokedV1` wake it, everything else is ignored). An event is only the signal of WHEN: every
+look reads the whole board, so what happened while it was down or not subscribed is read on the first look after, and
+each confirmed subscription (on start, after a drop) makes one. Events that arrive together, or during a look, make one
+more look; never two at once.
 
 | Decision | Command |
 | --- | --- |
@@ -35,8 +42,10 @@ the API (a board it could not read), a queue behind, or market-pm's own start, n
 The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey` and so on): `BaasApiUrl`, `BaasApiKey`
 (the platform's credential, Windlet.Api's `PlatformApiKey`, never in a file), `PlatformTenantId` (`platform-001`),
 `TickSeconds` (2), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30), `QueueWaitSeconds` (900), `PulseFreshSeconds` (30),
-`ResendSeconds` (30), `DispatchEnabled` (off: it decides and logs what it would send). It refuses to start without the API
-and its credential. One replica runs it.
+`ResendSeconds` (30), `SettleMilliseconds` (500: the event reaches the board, the read model, a moment after the store),
+`DispatchEnabled` (off: it decides and logs what it would send). The KurrentDB connection string is the flat
+`EVENTSTORE_LINK` every Windlet component is given, from the environment. It refuses to start without the API, its
+credential and the event store. One replica runs it.
 
 ## Build and run
 
@@ -45,5 +54,7 @@ bash scripts/gate.sh
 dotnet run --project src/MarketPm
 ```
 
-`src/Tests` covers the decisions, the telemetry watch, the ledger and the board over made-up boards, and the API client
-and the tick against a fake wire. The whole loop is proven on the workspace testbed (`Windlet.Api/TESTBED.md`).
+`src/Tests` covers the decisions, the telemetry watch, the ledger and the board over made-up boards, the API client and
+the tick against a fake wire, and the loop against fake events (an event wakes a look, one it ignores does not, a dropped
+subscription is made again and its confirmation is a look). The whole loop is proven on the workspace testbed
+(`Windlet.Api/TESTBED.md`).

@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading.Channels;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -11,7 +14,8 @@ namespace Tests;
 /// <summary>
 /// The platform API against a fake wire: the board read with the platform's credential on the platform's tenant; each command on
 /// its account's route as a CloudEvent with its deterministic id, naming market-pm; a failure is null or false, never a guess.
-/// Then the tick: dark it sends nothing, on it sends each decision once within the window.
+/// Then the tick: dark it sends nothing, on it sends each decision once within the window. Then the loop: one of the market's
+/// events wakes a look before the tick is due, any other is ignored, a confirmed subscription is a look, a dropped one is made again.
 /// </summary>
 public class PlatformApiClientTests
 {
@@ -129,7 +133,72 @@ public class PlatformApiClientTests
         Assert.That((await service.TickAsync(CancellationToken.None)).Single().Schema, Is.EqualTo("mark-node-lost"));
     }
 
-    private MarketPmService Service(FakeTimeProvider? clock = null) => new(_api, _settings, clock ?? new FakeTimeProvider(Now), NullLogger<MarketPmService>.Instance);
+    [Test]
+    public void The_events_that_can_make_a_command_due_wake_it_and_the_rest_are_ignored()
+    {
+        foreach (var type in new[] { "JobQueuedV1", "JobFailedV1", "JobStoppedV1", "NodeFactReportedV1", "NodeStateChangedV1", "NodeRegisteredV1", "NodeKeyReplacedV1", "NodeKeyRevokedV1" })
+            Assert.That(MarketEvents.Why(type), Is.Not.Null, type);
+        foreach (var type in new[] { "JobPlacedV1", "JobStoppingV1", "NodeReadingsReportedV1", "PositionSaved", "jobqueuedv1" })
+            Assert.That(MarketEvents.Why(type), Is.Null, type);
+    }
+
+    [Test]
+    public async Task An_event_wakes_a_look_before_the_tick_and_one_it_ignores_does_not()
+    {
+        var events = new FakeEvents();
+        using var service = Looping(events);
+        _wire.Board = EmptyBoardJson();
+        await service.StartAsync(CancellationToken.None);
+        Assert.That(await Eventually(() => _wire.Requests.Any(r => r.Method == "GET")), Is.True, "the look on start");
+
+        _wire.Board = BoardJson();
+        events.Raise(new MarketSignal.Event("JobPlacedV1", "WindletMarket-Ordering-o-0"));
+        await Task.Delay(500);
+        Assert.That(_wire.Requests.Count(r => r.Method == "GET"), Is.EqualTo(1), "an event it ignores makes no look");
+
+        events.Raise(new MarketSignal.Event("JobQueuedV1", "WindletMarket-Ordering-o-1"));
+        Assert.That(await Eventually(() => _wire.Requests.Any(r => r.Method == "POST")), Is.True, "placed on the event, an hour before the tick");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_confirmed_subscription_is_a_look_and_a_dropped_one_is_made_again_from_the_end()
+    {
+        var events = new FakeEvents { DropFirst = true };
+        using var service = Looping(events);
+        _wire.Board = EmptyBoardJson();
+        await service.StartAsync(CancellationToken.None);
+        Assert.That(await Eventually(() => events.Subscriptions == 2), Is.True, "subscribed again after the drop");
+
+        // What was queued while it was not subscribed is read on the look the confirmation makes.
+        _wire.Board = BoardJson();
+        events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Requests.Any(r => r.Method == "POST")), Is.True);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    private MarketPmService Service(FakeTimeProvider? clock = null) => new(_api, new FakeEvents(), _settings, clock ?? new FakeTimeProvider(Now), NullLogger<MarketPmService>.Instance);
+
+    /// <summary>The whole loop on the system clock, its tick an hour away: only an event can make it look again.</summary>
+    private MarketPmService Looping(FakeEvents events)
+    {
+        _settings.TickSeconds = 3600;
+        _settings.SettleMilliseconds = 0;
+        return new MarketPmService(_api, events, _settings, TimeProvider.System, NullLogger<MarketPmService>.Instance) { Resubscribe = TimeSpan.FromMilliseconds(10) };
+    }
+
+    private static async Task<bool> Eventually(Func<bool> condition)
+    {
+        for (var i = 0; i < 250 && !condition(); i++) await Task.Delay(20);
+        return condition();
+    }
+
+    private static string EmptyBoardJson()
+    {
+        var board = JsonNode.Parse(BoardJson())!.AsObject();
+        board["orders"] = new JsonArray();
+        return board.ToJsonString();
+    }
 
     private static string BoardJson() => new JsonObject
     {
@@ -149,7 +218,7 @@ public class PlatformApiClientTests
 
     private sealed class FakeWire : HttpMessageHandler
     {
-        public List<Seen> Requests { get; } = [];
+        public ConcurrentQueue<Seen> Requests { get; } = [];
         public string Board { get; set; } = "{}";
         public HttpStatusCode BoardStatus { get; set; } = HttpStatusCode.OK;
         public HttpStatusCode CommandStatus { get; set; } = HttpStatusCode.Created;
@@ -157,10 +226,28 @@ public class PlatformApiClientTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
-            Requests.Add(new Seen(request.Method.Method, request.RequestUri!.ToString(), headers, request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
-            return request.Method == HttpMethod.Get
+            var response = request.Method == HttpMethod.Get
                 ? new HttpResponseMessage(BoardStatus) { Content = new StringContent(Board, Encoding.UTF8, "application/json") }
                 : new HttpResponseMessage(CommandStatus) { Content = new StringContent("""{"id":"o-1"}""", Encoding.UTF8, "application/json") };
+            Requests.Enqueue(new Seen(request.Method.Method, request.RequestUri!.ToString(), headers, request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
+            return response;
+        }
+    }
+
+    /// <summary>The market's events as the test raises them; the first subscription drops when asked to.</summary>
+    private sealed class FakeEvents : IMarketEvents
+    {
+        private readonly Channel<MarketSignal> _signals = Channel.CreateUnbounded<MarketSignal>();
+        private int _subscriptions;
+        public bool DropFirst { get; init; }
+        public int Subscriptions => Volatile.Read(ref _subscriptions);
+
+        public void Raise(MarketSignal signal) => _signals.Writer.TryWrite(signal);
+
+        public async IAsyncEnumerable<MarketSignal> SubscribeAsync([EnumeratorCancellation] CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref _subscriptions) == 1 && DropFirst) throw new IOException("the store went away");
+            await foreach (var signal in _signals.Reader.ReadAllAsync(ct)) yield return signal;
         }
     }
 

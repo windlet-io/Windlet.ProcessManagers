@@ -12,6 +12,10 @@ repository's own that it holds every change to, and what its reviewer reads with
   each command on the API's allow-list and `x-scope: platform`, naming who it is for (`X-On-Behalf-Of`; a step nobody
   started names the process manager, `system:<name>`). Never a queue, a store or an index directly.
 - Reads only through Windlet.Api's queries. A read that fails decides nothing: never an empty market.
+- It MAY hold a LIVE KurrentDB subscription (from the end, filtered on the server to the streams it reacts to, no
+  checkpoint) behind an abstraction it owns (`IMarketEvents`), with a handler table keyed by event type: the event says
+  WHEN to look, never what is so. Every look reads the board, each confirmed subscription makes one, and the tick makes
+  one at the latest every `TickSeconds`, so nothing that happened while it was down or not subscribed is lost.
 - Every command's id is made from what it is for, and the component guards it on its own stream, so a second read never
   makes a second placement or stop. A send that fails is logged and counted; the next tick is the retry. There is no
   dead-letter path. What was sent is not sent again within the resend window, and what it holds in flight (a device
@@ -19,11 +23,11 @@ repository's own that it holds every change to, and what its reviewer reads with
 - A decision on silence counts only while what reports the silence is current: market-pm loses no node unless the
   telemetry's pulse has been fresh and caught up for the whole silence bound.
 - Decisions live in pure classes, the clock passed in (`MarketDecisions`, `TelemetryWatch`, `DispatchLedger`); the
-  timer only moves bytes between the API and them.
+  loop only moves bytes between the API, the subscription and them.
 - Its own host: a generic host with no web server, on the runtime image, one resident `BackgroundService` per process
-  manager, one replica. Its packages are hosting and HTTP resilience. It refuses to start without its settings, and it
-  ships dark (`DispatchEnabled` off) until cut over.
-- No secret in any file of the repository: the platform's credential comes from the environment.
+  manager, one replica. Its packages are hosting, HTTP resilience and the KurrentDB client for the subscription. It
+  refuses to start without its settings, and it ships dark (`DispatchEnabled` off) until cut over.
+- No secret in any file of the repository: the platform's credential and `EVENTSTORE_LINK` come from the environment.
 
 ## Build
 

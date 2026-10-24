@@ -1,3 +1,4 @@
+using KurrentDB.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,8 +19,19 @@ internal static class Program
             .AddEnvironmentVariables()
             .Build();
         var settings = configuration.GetSection("ProcessManager").Get<MarketPmSettings>() ?? new MarketPmSettings();
+        settings.EventStoreLink = configuration["EVENTSTORE_LINK"] ?? settings.EventStoreLink;
         if (settings.Problems() is { Count: > 0 } problems)
             throw new InvalidOperationException("market-pm cannot start: " + string.Join("; ", problems) + ".");
+        KurrentDBClient store;
+        try
+        {
+            store = KurrentMarketEvents.Connect(settings.EventStoreLink);
+        }
+        catch (Exception)
+        {
+            // Never the exception's text: it may quote the connection string, credentials included.
+            throw new InvalidOperationException("market-pm cannot start: EVENTSTORE_LINK is not a KurrentDB connection string.");
+        }
 
         var builder = Host.CreateApplicationBuilder(args);
         builder.Logging.ClearProviders();
@@ -42,6 +54,8 @@ internal static class Program
             });
         baas.AddStandardResilienceHandler();
         builder.Services.AddSingleton<PlatformApiClient>();
+        builder.Services.AddSingleton(store);
+        builder.Services.AddSingleton<IMarketEvents, KurrentMarketEvents>();
         builder.Services.AddHostedService<MarketPmService>();
 
         using var host = builder.Build();
