@@ -1,0 +1,144 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Windlet.ProcessManagers.MarketPm;
+using static Tests.Boards;
+
+namespace Tests;
+
+/// <summary>
+/// The platform API against a fake wire: the board read with the platform's credential on the platform's tenant; each command on
+/// its account's route as a CloudEvent with its deterministic id, naming market-pm; a failure is null or false, never a guess.
+/// Then the tick: dark it sends nothing, on it sends each decision once within the window.
+/// </summary>
+public class PlatformApiClientTests
+{
+    private FakeWire _wire = null!;
+    private MarketPmSettings _settings = null!;
+    private PlatformApiClient _api = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _wire = new FakeWire();
+        _settings = new MarketPmSettings { BaasApiUrl = "https://api.windlet.test/", BaasApiKey = "pm-key", DispatchEnabled = true };
+        _api = new PlatformApiClient(new Factory(_wire), _settings, new FakeTimeProvider(Now), NullLogger<PlatformApiClient>.Instance);
+    }
+
+    [TearDown]
+    public void TearDown() => _wire.Dispose();
+
+    [Test]
+    public async Task The_board_is_read_on_the_platforms_tenant_with_its_credential()
+    {
+        _wire.Board = BoardJson();
+        var board = await _api.ReadBoardAsync(CancellationToken.None);
+        Assert.That(board!.Orders.Single().Order, Is.EqualTo("o-1"));
+        var request = _wire.Requests.Single();
+        Assert.That((request.Method, request.Url), Is.EqualTo(("GET", "https://api.windlet.test/api/best/tenants/platform-001/queries/get-market-board")));
+        Assert.That(request.Headers["X-Api-Key"], Is.EqualTo("pm-key"));
+    }
+
+    [TestCase(HttpStatusCode.ServiceUnavailable, "{}")]
+    [TestCase(HttpStatusCode.OK, """{"orders":[]}""")]
+    public async Task A_board_that_cannot_be_read_is_none(HttpStatusCode status, string body)
+    {
+        _wire.BoardStatus = status;
+        _wire.Board = body;
+        Assert.That(await _api.ReadBoardAsync(CancellationToken.None), Is.Null);
+    }
+
+    [Test]
+    public async Task A_command_goes_to_its_accounts_route_as_a_cloud_event_naming_market_pm()
+    {
+        var place = Decide(Of([Queued()], [Node()])).Single();
+        Assert.That(await _api.SendAsync(place, CancellationToken.None), Is.True);
+
+        var request = _wire.Requests.Single();
+        Assert.That((request.Method, request.Url), Is.EqualTo(("POST", "https://api.windlet.test/api/best/tenants/buyer/commands")));
+        Assert.That((request.Headers["X-Api-Key"], request.Headers["X-On-Behalf-Of"]), Is.EqualTo(("pm-key", "system:market-pm")));
+        var envelope = JsonNode.Parse(request.Body!)!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(envelope["id"]!.GetValue<string>(), Is.EqualTo(place.Id));
+            Assert.That((envelope["type"]!.GetValue<string>(), envelope["dataschema"]!.GetValue<string>()), Is.EqualTo(("PlaceJob", "place-job/1.0")));
+            Assert.That(envelope["specversion"]!.GetValue<string>(), Is.EqualTo("1.0"));
+            Assert.That(DateTime.Parse(envelope["time"]!.GetValue<string>()).ToUniversalTime(), Is.EqualTo(Now));
+            Assert.That(envelope["data"]!.ToJsonString(), Is.EqualTo(place.Data.ToJsonString()));
+        });
+    }
+
+    [Test]
+    public async Task A_command_the_api_does_not_take_is_not_sent()
+    {
+        _wire.CommandStatus = HttpStatusCode.BadRequest;
+        Assert.That(await _api.SendAsync(Decide(Of([Queued()], [Node()])).Single(), CancellationToken.None), Is.False);
+    }
+
+    [Test]
+    public async Task Dark_it_decides_and_sends_nothing()
+    {
+        _settings.DispatchEnabled = false;
+        _wire.Board = BoardJson();
+        var service = Service();
+        Assert.That((await service.TickAsync(CancellationToken.None)).Single().Schema, Is.EqualTo("place-job"), "what it would send");
+        Assert.That(_wire.Requests.Count(r => r.Method == "POST"), Is.Zero);
+    }
+
+    [Test]
+    public async Task On_it_sends_each_decision_once_within_the_window_and_tries_a_failed_one_again()
+    {
+        _wire.Board = BoardJson();
+        _wire.CommandStatus = HttpStatusCode.ServiceUnavailable;
+        var service = Service();
+        Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty);
+        Assert.That(service.FailedSends, Is.EqualTo(1));
+
+        _wire.CommandStatus = HttpStatusCode.Created;
+        Assert.That((await service.TickAsync(CancellationToken.None)).Single().Schema, Is.EqualTo("place-job"), "the next tick is the retry");
+        Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty, "the board does not show it yet: held, not sent again");
+        Assert.That(_wire.Requests.Count(r => r.Method == "POST"), Is.EqualTo(2));
+    }
+
+    private MarketPmService Service() => new(_api, _settings, new FakeTimeProvider(Now), NullLogger<MarketPmService>.Instance);
+
+    private static string BoardJson() => new JsonObject
+    {
+        ["orders"] = new JsonArray(new JsonObject
+        {
+            ["order"] = "o-1", ["tenant_id"] = "buyer", ["queued_at"] = "2026-10-24T07:59:50Z", ["memory_bytes"] = 8 * Gb, ["compute_api"] = "cuda"
+        }),
+        ["nodes"] = new JsonArray(new JsonObject
+        {
+            ["node_id"] = "n-1", ["tenant_id"] = "operator", ["name"] = "lab-a", ["state"] = "up", ["holds_key"] = true,
+            ["heard_at"] = "2026-10-24T07:59:55Z", ["devices"] = new JsonArray(Device())
+        }),
+        ["telemetry"] = new JsonObject { ["pulse_at"] = "2026-10-24T07:59:58Z", ["caught_up"] = true }
+    }.ToJsonString();
+
+    private sealed record Seen(string Method, string Url, Dictionary<string, string> Headers, string? Body);
+
+    private sealed class FakeWire : HttpMessageHandler
+    {
+        public List<Seen> Requests { get; } = [];
+        public string Board { get; set; } = "{}";
+        public HttpStatusCode BoardStatus { get; set; } = HttpStatusCode.OK;
+        public HttpStatusCode CommandStatus { get; set; } = HttpStatusCode.Created;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
+            Requests.Add(new Seen(request.Method.Method, request.RequestUri!.ToString(), headers, request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
+            return request.Method == HttpMethod.Get
+                ? new HttpResponseMessage(BoardStatus) { Content = new StringContent(Board, Encoding.UTF8, "application/json") }
+                : new HttpResponseMessage(CommandStatus) { Content = new StringContent("""{"id":"o-1"}""", Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+}

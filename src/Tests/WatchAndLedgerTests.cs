@@ -1,0 +1,92 @@
+using System.Text.Json.Nodes;
+using Windlet.ProcessManagers.MarketPm;
+using static Tests.Boards;
+
+namespace Tests;
+
+/// <summary>Since when the telemetry is trusted, and what market-pm holds of what it sent until the board shows it.</summary>
+public class WatchAndLedgerTests
+{
+    [Test]
+    public void The_telemetry_is_current_from_the_first_fresh_caught_up_pulse_until_one_is_stale_or_behind()
+    {
+        var watch = new TelemetryWatch(TimeSpan.FromSeconds(30));
+        Assert.That(watch.Observe(new TelemetryPulse(null, false), Now), Is.Null, "no pulse yet");
+        Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(-5), true), Now), Is.EqualTo(Now));
+        Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(5), true), Now.AddSeconds(10)), Is.EqualTo(Now), "unbroken");
+        Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(15), false), Now.AddSeconds(20)), Is.Null, "behind");
+        Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(25), true), Now.AddSeconds(30)), Is.EqualTo(Now.AddSeconds(30)), "counted again from here");
+        Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(25), true), Now.AddSeconds(56)), Is.Null, "stale");
+    }
+
+    [Test]
+    public void A_command_sent_is_not_sent_again_within_the_window()
+    {
+        var ledger = new DispatchLedger(TimeSpan.FromSeconds(30));
+        var fail = Decide(Of([Queued(queued: Now.AddHours(-1))])).Single();
+        ledger.Sent(fail, Now);
+        ledger.Align(Of([Queued(queued: Now.AddHours(-1))]), Now.AddSeconds(29));
+        Assert.That(ledger.SentRecently(fail), Is.True);
+        ledger.Align(Of([Queued(queued: Now.AddHours(-1))]), Now.AddSeconds(30));
+        Assert.That(ledger.SentRecently(fail), Is.False, "the next tick is the retry");
+    }
+
+    [Test]
+    public void A_placement_holds_its_device_until_the_board_shows_the_order_placed_or_gone_or_the_window_passes()
+    {
+        var ledger = new DispatchLedger(TimeSpan.FromSeconds(30));
+        var place = Decide(Of([Queued()], [Node()])).Single();
+        ledger.Sent(place, Now);
+        Assert.That(ledger.InFlight.Single(), Is.EqualTo(new Placement("o-1", "n-1", "gpu-0", Now)));
+
+        ledger.Align(Of([Queued()]), Now.AddSeconds(2));
+        Assert.That(ledger.InFlight, Has.Count.EqualTo(1), "the board does not show it yet");
+        ledger.Align(Of([Placed()]), Now.AddSeconds(4));
+        Assert.That(ledger.InFlight, Is.Empty, "placed");
+
+        ledger.Sent(place, Now);
+        ledger.Align(Of(), Now.AddSeconds(2));
+        Assert.That(ledger.InFlight, Is.Empty, "ended");
+
+        ledger.Sent(place, Now);
+        ledger.Align(Of([Queued()]), Now.AddSeconds(30));
+        Assert.That(ledger.InFlight, Is.Empty, "never shown: placed again on a later tick");
+    }
+
+    [Test]
+    public void The_board_reads_the_shape_get_market_board_serves_and_half_a_board_is_none()
+    {
+        var json = new JsonObject
+        {
+            ["orders"] = new JsonArray(new JsonObject
+            {
+                ["order"] = "o-1", ["tenant_id"] = "buyer", ["queued_at"] = "2026-10-24T07:59:50Z", ["deadline_seconds"] = null, ["memory_bytes"] = 8 * Gb,
+                ["compute_api"] = "cuda", ["compute_version"] = "12.0", ["node_id"] = null, ["device"] = null, ["started_at"] = null, ["stopping_since"] = null
+            }),
+            ["nodes"] = new JsonArray(new JsonObject
+            {
+                ["node_id"] = "n-1", ["tenant_id"] = "operator", ["name"] = "lab-a", ["state"] = "up", ["holds_key"] = true,
+                ["heard_at"] = "2026-10-24T07:59:55.1234567", ["driver"] = "580.95", ["devices"] = new JsonArray(Device())
+            }),
+            ["telemetry"] = new JsonObject { ["pulse_at"] = "2026-10-24T07:59:58Z", ["caught_up"] = true }
+        };
+        var board = Board.Parse(json.ToJsonString(), out var why)!;
+        Assert.That(why, Is.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(board.Orders.Single(), Is.EqualTo(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", "12.0", null, null, null, null)));
+            var node = board.Nodes.Single();
+            Assert.That((node.NodeId, node.TenantId, node.Name, node.IsUp, node.HoldsKey), Is.EqualTo(("n-1", "operator", "lab-a", true, true)));
+            Assert.That(node.HeardAt, Is.EqualTo(Now.AddSeconds(-5).AddTicks(1234567)), "a time with no zone is the platform's, UTC");
+            Assert.That(node.HeardAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
+            Assert.That(Fit.Id((JsonObject)node.Devices.Single()!), Is.EqualTo("gpu-0"));
+            Assert.That(board.Telemetry, Is.EqualTo(new TelemetryPulse(Now.AddSeconds(-2), true)));
+        });
+
+        json.Remove("telemetry");
+        Assert.That(Board.Parse(json.ToJsonString(), out why), Is.Null);
+        Assert.That(why, Does.Contain("telemetry"));
+        Assert.That(Board.Parse("""{"orders":[{"order":"o-1"}],"nodes":[],"telemetry":{}}""", out why), Is.Null, "an order without its account");
+        Assert.That(Board.Parse("not json", out _), Is.Null);
+    }
+}

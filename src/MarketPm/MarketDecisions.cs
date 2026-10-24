@@ -1,0 +1,113 @@
+using System.Text.Json.Nodes;
+
+namespace Windlet.ProcessManagers.MarketPm;
+
+/// <summary>The bounds the market keeps.</summary>
+public sealed record MarketRules(TimeSpan NodeSilence, TimeSpan StopGrace, TimeSpan QueueWait, TimeSpan PulseFresh);
+
+/// <summary>One command of the market, sent through the platform API on the account's route; its id is what it is for.</summary>
+public sealed record MarketCommand(string Schema, string Type, string TenantId, string Id, JsonObject Data, string Why)
+{
+    public string? Order => Data["CorrelationId"]?.GetValue<string>();
+}
+
+/// <summary>A placement sent and not yet on the board: its device stays held and its order is not placed again.</summary>
+public sealed record Placement(string Order, string NodeId, string Device, DateTime SentAt);
+
+/// <summary>
+/// What the market must be told, read off one board at one moment. Pure: the board, the clock, since when the telemetry has been
+/// current and the placements in flight in, the commands out.
+/// <list type="bullet">
+/// <item>A node heard within the silence bound, holding a key and not up: up. A node up and unheard past the bound: lost, but only
+/// once the telemetry has been current (its pulse fresh and caught up) for the whole bound, so an outage of the telemetry, or a
+/// start, never loses a node that was talking.</item>
+/// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
+/// ended. A job running past its DeadlineSeconds: asked to stop.</item>
+/// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up and holds a key
+/// (a device is free when it is not busy, runs no live order and is held by no placement in flight); with none, failed
+/// no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
+/// </list>
+/// </summary>
+public static class MarketDecisions
+{
+    public const string NodeLost = "node-lost";
+    public const string NoNodeInTime = "no-node-in-time";
+
+    public static IReadOnlyList<MarketCommand> Decide(Board board, DateTime now, DateTime? telemetryCurrentSince, IReadOnlyCollection<Placement> inFlight, MarketRules rules)
+    {
+        var commands = new List<MarketCommand>();
+        var trusted = telemetryCurrentSince is { } since && now - since >= rules.NodeSilence;
+        var lostNow = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in board.Nodes)
+        {
+            var heard = node.HeardAt is { } at && now - at <= rules.NodeSilence;
+            if (!node.IsUp && node.HoldsKey && heard)
+                commands.Add(NodeCommand("mark-node-up", "MarkNodeUp", node, $"from {node.State}", $"heard at {node.HeardAt:O}"));
+            else if (node.IsUp && !heard && trusted)
+            {
+                lostNow.Add(node.NodeId);
+                commands.Add(NodeCommand("mark-node-lost", "MarkNodeLost", node, $"{node.HeardAt:O}", node.HeardAt is { } last ? $"silent since {last:O}" : "never heard"));
+            }
+        }
+
+        var up = board.Nodes.Where(n => n.IsUp && !lostNow.Contains(n.NodeId)).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        var held = new HashSet<(string, string)>(board.Orders.Where(o => o.Placed && o.Device is not null).Select(o => (o.NodeId!, o.Device!)));
+        held.UnionWith(inFlight.Select(p => (p.NodeId, p.Device)));
+        var placing = inFlight.Select(p => p.Order).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var order in board.Orders)
+        {
+            if (order.Placed)
+            {
+                if (!up.ContainsKey(order.NodeId!))
+                    commands.Add(OrderCommand("fail-job", "FailJob", order, NodeLost, "its node is not up", ("Why", NodeLost)));
+                else if (order.StoppingSince is { } stopping)
+                {
+                    if (now - stopping > rules.StopGrace)
+                        commands.Add(OrderCommand("end-unconfirmed-stop", "EndUnconfirmedStop", order, null, $"asked to stop at {stopping:O}"));
+                }
+                else if (order.StartedAt is { } started && order.DeadlineSeconds is { } deadline && now - started > TimeSpan.FromSeconds(deadline))
+                    commands.Add(OrderCommand("stop-overdue-job", "StopOverdueJob", order, null, $"started at {started:O}, deadline {deadline}s"));
+                continue;
+            }
+            if (placing.Contains(order.Order)) continue;
+
+            if (FreeDevice(order, up.Values, held) is { } free)
+            {
+                held.Add((free.Node.NodeId, free.Device));
+                commands.Add(OrderCommand("place-job", "PlaceJob", order, $"{free.Node.NodeId}|{free.Device}", $"on {free.Node.Name} of {free.Node.TenantId}, {free.Device}",
+                    ("NodeId", free.Node.NodeId), ("Node", free.Node.Name), ("NodeTenantId", free.Node.TenantId), ("Device", free.Device)));
+                continue;
+            }
+            var wait = order.DeadlineSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : rules.QueueWait;
+            if (now - order.QueuedAt >= wait)
+                commands.Add(OrderCommand("fail-job", "FailJob", order, NoNodeInTime, $"queued at {order.QueuedAt:O}, no node in {wait.TotalSeconds}s", ("Why", NoNodeInTime)));
+        }
+        return commands;
+    }
+
+    private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held)
+    {
+        foreach (var node in up.Where(n => n.HoldsKey))
+            foreach (var device in node.Devices.OfType<JsonObject>())
+            {
+                if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;
+                if (Fit.Meets(device, order.MemoryBytes, order.ComputeApi, order.ComputeVersion)) return (node, id);
+            }
+        return null;
+    }
+
+    /// <summary>A node's command: its id is the node and what it was decided on (the state it leaves, the silence since its last reading).</summary>
+    private static MarketCommand NodeCommand(string schema, string type, BoardNode node, string what, string why) =>
+        new(schema, type, node.TenantId, DeterministicId.V5($"market-pm|{schema}|{node.NodeId}|{what}"),
+            new JsonObject { ["TenantId"] = node.TenantId, ["Node"] = node.Name }, why);
+
+    /// <summary>An order's command: its id is the order and what it decides, so a second read never makes a second one.</summary>
+    private static MarketCommand OrderCommand(string schema, string type, BoardOrder order, string? what, string why, params (string Name, string Value)[] fields)
+    {
+        var data = new JsonObject { ["CorrelationId"] = order.Order, ["TenantId"] = order.TenantId };
+        foreach (var (name, value) in fields) data[name] = value;
+        return new(schema, type, order.TenantId, DeterministicId.V5($"market-pm|{schema}|{order.Order}|{what}"), data, why);
+    }
+}

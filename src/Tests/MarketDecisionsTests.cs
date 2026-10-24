@@ -1,0 +1,142 @@
+using Windlet.ProcessManagers.MarketPm;
+using static Tests.Boards;
+
+namespace Tests;
+
+/// <summary>
+/// The market's decisions off one board at one moment: nodes up and lost, orders placed, failed, asked to stop and ended, each
+/// command with the fields the market's schema takes and an id made from what it is for.
+/// </summary>
+public class MarketDecisionsTests
+{
+    private static IReadOnlyList<string> Schemas(IEnumerable<MarketCommand> commands) => commands.Select(c => c.Schema).ToList();
+
+    // ── nodes ──
+
+    [Test]
+    public void A_node_heard_and_holding_a_key_comes_up()
+    {
+        var up = Decide(Of(nodes: [Node(state: "registered")])).Single();
+        Assert.That((up.Schema, up.Type, up.TenantId), Is.EqualTo(("mark-node-up", "MarkNodeUp", "operator")));
+        Assert.That(up.Data.ToJsonString(), Is.EqualTo("""{"TenantId":"operator","Node":"lab-n-1"}"""));
+        Assert.That(Decide(Of(nodes: [Node(state: "lost")])).Single().Schema, Is.EqualTo("mark-node-up"), "a lost node heard again comes back");
+    }
+
+    [Test]
+    public void A_node_without_a_key_or_heard_too_long_ago_does_not_come_up()
+    {
+        Assert.That(Decide(Of(nodes: [Node(state: "registered", key: false)])), Is.Empty);
+        Assert.That(Decide(Of(nodes: [Node(state: "registered", heard: Now.AddSeconds(-91))])), Is.Empty);
+        Assert.That(Decide(Of(nodes: [new BoardNode("n-1", "operator", "lab", "registered", true, null, [])])), Is.Empty, "never heard");
+    }
+
+    [Test]
+    public void A_node_up_and_silent_past_the_bound_is_lost_while_the_telemetry_is_trusted()
+    {
+        var lost = Decide(Of(nodes: [Node(heard: Now.AddSeconds(-91))])).Single();
+        Assert.That((lost.Schema, lost.Data.ToJsonString()), Is.EqualTo(("mark-node-lost", """{"TenantId":"operator","Node":"lab-n-1"}""")));
+        Assert.That(Decide(Of(nodes: [new BoardNode("n-1", "operator", "lab", "up", true, null, [])])).Single().Schema, Is.EqualTo("mark-node-lost"), "never heard at all");
+        Assert.That(Decide(Of(nodes: [Node(heard: Now.AddSeconds(-90))])), Is.Empty, "at the bound, not past it");
+    }
+
+    [Test]
+    public void No_node_is_lost_until_the_telemetry_has_been_current_for_the_whole_bound()
+    {
+        var silent = Of(nodes: [Node(heard: Now.AddMinutes(-5))]);
+        Assert.That(MarketDecisions.Decide(silent, Now, null, [], Rules), Is.Empty, "the telemetry stale or behind: silence says nothing");
+        Assert.That(MarketDecisions.Decide(silent, Now, Now.AddSeconds(-89), [], Rules), Is.Empty, "current again, but not for long enough to have heard it");
+        Assert.That(Schemas(MarketDecisions.Decide(silent, Now, Now.AddSeconds(-90), [], Rules)), Is.EqualTo(new[] { "mark-node-lost" }));
+    }
+
+    // ── orders on a node ──
+
+    [Test]
+    public void A_placed_order_whose_node_is_not_up_fails_and_one_whose_node_is_lost_now_fails_on_the_same_look()
+    {
+        var onLost = Decide(Of([Placed()], [Node(state: "lost", heard: Now.AddMinutes(-5))])).Single();
+        Assert.That((onLost.Schema, onLost.Data.ToJsonString()), Is.EqualTo(("fail-job", """{"CorrelationId":"o-1","TenantId":"buyer","Why":"node-lost"}""")));
+        Assert.That(Schemas(Decide(Of([Placed()], []))), Is.EqualTo(new[] { "fail-job" }), "its node gone from the board");
+        Assert.That(Schemas(Decide(Of([Placed()], [Node(heard: Now.AddMinutes(-5))]))), Is.EqualTo(new[] { "mark-node-lost", "fail-job" }));
+    }
+
+    [Test]
+    public void A_job_past_its_deadline_is_asked_to_stop_and_a_stop_not_confirmed_in_the_grace_is_ended()
+    {
+        var overdue = Decide(Of([Placed(started: Now.AddSeconds(-61), deadline: 60)], [Node()])).Single();
+        Assert.That((overdue.Schema, overdue.Data.ToJsonString()), Is.EqualTo(("stop-overdue-job", """{"CorrelationId":"o-1","TenantId":"buyer"}""")));
+        Assert.That(Decide(Of([Placed(started: Now.AddSeconds(-60), deadline: 60)], [Node()])), Is.Empty, "at its deadline, not past it");
+        Assert.That(Decide(Of([Placed(started: Now.AddHours(-5))], [Node()])), Is.Empty, "no deadline, no stop");
+
+        Assert.That(Decide(Of([Placed(started: Now.AddSeconds(-61), deadline: 60, stopping: Now.AddSeconds(-30))], [Node()])), Is.Empty, "asked, within the grace");
+        var ended = Decide(Of([Placed(started: Now.AddSeconds(-61), deadline: 60, stopping: Now.AddSeconds(-31))], [Node()])).Single();
+        Assert.That((ended.Schema, ended.Type), Is.EqualTo(("end-unconfirmed-stop", "EndUnconfirmedStop")));
+    }
+
+    // ── queued orders ──
+
+    [Test]
+    public void A_queued_order_is_placed_on_a_free_device_that_meets_its_floors()
+    {
+        var place = Decide(Of([Queued(version: "12.0")], [Node(devices: [Device("gpu-0", busy: true), Device("gpu-1", memory: 4 * Gb), Device("gpu-2", version: "11.8"), Device("gpu-3", api: "rocm"), Device("gpu-4")])])).Single();
+        Assert.That((place.Schema, place.Type, place.TenantId), Is.EqualTo(("place-job", "PlaceJob", "buyer")));
+        Assert.That(place.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"buyer","NodeId":"n-1","Node":"lab-n-1","NodeTenantId":"operator","Device":"gpu-4"}"""));
+    }
+
+    [Test]
+    public void A_device_is_given_once_whether_it_runs_a_live_order_is_placed_on_now_or_is_held_by_a_placement_in_flight()
+    {
+        var node = Node(devices: [Device("gpu-0"), Device("gpu-1")]);
+        Assert.That(Decide(Of([Placed(device: "gpu-0"), Queued("o-2")], [node])).Single().Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-1"));
+        var two = Decide(Of([Queued("o-1"), Queued("o-2"), Queued("o-3", queued: Now.AddSeconds(-5))], [node]));
+        Assert.That(two.Select(c => (c.Order, c.Data["Device"]?.GetValue<string>())), Is.EqualTo(new[] { ("o-1", "gpu-0"), ("o-2", (string?)"gpu-1") }), "oldest first; the third waits");
+        var held = Decide(Of([Queued("o-2")], [node]), inFlight: [new Placement("o-1", "n-1", "gpu-0", Now.AddSeconds(-2))]);
+        Assert.That(held.Single().Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-1"));
+    }
+
+    [Test]
+    public void An_order_with_a_placement_in_flight_is_not_placed_again_nor_failed()
+    {
+        var inFlight = new[] { new Placement("o-1", "n-1", "gpu-0", Now.AddSeconds(-2)) };
+        Assert.That(Decide(Of([Queued(queued: Now.AddHours(-1))], [Node()]), inFlight: inFlight), Is.Empty);
+    }
+
+    [Test]
+    public void No_order_is_placed_on_a_node_that_is_not_up_holds_no_key_or_is_lost_now()
+    {
+        Assert.That(Decide(Of([Queued()], [Node(state: "registered", key: false)])), Is.Empty);
+        Assert.That(Decide(Of([Queued()], [Node(key: false)])), Is.Empty);
+        Assert.That(Schemas(Decide(Of([Queued()], [Node(heard: Now.AddMinutes(-5))]))), Is.EqualTo(new[] { "mark-node-lost" }));
+    }
+
+    [Test]
+    public void A_queued_order_no_node_takes_fails_once_its_wait_is_over()
+    {
+        Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-899))])), Is.Empty);
+        var failed = Decide(Of([Queued(queued: Now.AddSeconds(-900))])).Single();
+        Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"buyer","Why":"no-node-in-time"}"""));
+        Assert.That(Schemas(Decide(Of([Queued(queued: Now.AddSeconds(-60), deadline: 60)]))), Is.EqualTo(new[] { "fail-job" }), "its DeadlineSeconds is its wait");
+    }
+
+    // ── ids ──
+
+    [Test]
+    public void The_same_decision_read_again_is_the_same_command_id_and_another_is_another()
+    {
+        var board = Of([Queued("o-1"), Placed("o-2", node: "n-2")], [Node(devices: [Device("gpu-0")])]);
+        var first = Decide(board).Select(c => c.Id).ToList();
+        Assert.That(Decide(board).Select(c => c.Id), Is.EqualTo(first));
+        Assert.That(Decide(board).Select(c => c.Id).Distinct().Count(), Is.EqualTo(2));
+        var elsewhere = Decide(Of([Queued("o-1")], [Node(devices: [Device("gpu-1")])])).Single();
+        Assert.That(elsewhere.Id, Is.Not.EqualTo(Decide(board).First(c => c.Schema == "place-job").Id), "a placement on another device is another command");
+        Assert.That(Guid.TryParse(elsewhere.Id, out _), Is.True);
+    }
+
+    [TestCase("12.4", "12.4", true)]
+    [TestCase("13.0", "12.8", true)]
+    [TestCase("12", "12.1", false)]
+    [TestCase(null, null, true)]
+    [TestCase(null, "12", false)]
+    [TestCase("12.x", "12", false)]
+    public void A_version_is_compared_part_by_part(string? offered, string? wanted, bool atLeast) =>
+        Assert.That(Fit.VersionAtLeast(offered, wanted), Is.EqualTo(atLeast));
+}

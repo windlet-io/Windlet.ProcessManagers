@@ -1,0 +1,72 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Windlet.ProcessManagers.MarketPm;
+
+/// <summary>A live order as get-market-board serves it: its account, its floors, where it is placed and since when it runs or is asked to stop.</summary>
+public sealed record BoardOrder(
+    string Order, string TenantId, DateTime QueuedAt, int? DeadlineSeconds, long MemoryBytes, string ComputeApi, string? ComputeVersion,
+    string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince)
+{
+    public bool Placed => NodeId is not null;
+}
+
+/// <summary>A node as get-market-board serves it: its state, whether it holds a key, when it was last heard and its latest devices (best-peer's get-hardware-state).</summary>
+public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices)
+{
+    public const string Up = "up";
+    public bool IsUp => State == Up;
+}
+
+/// <summary>The telemetry's pulse: when it last said it was running, and whether it had read every reading by then.</summary>
+public sealed record TelemetryPulse(DateTime? PulseAt, bool CaughtUp);
+
+/// <summary>What market-pm reads on every tick (Windlet.Api's get-market-board): every live order, oldest first, every node and the pulse.</summary>
+public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<BoardNode> Nodes, TelemetryPulse Telemetry)
+{
+    /// <summary>The board, or null with the reason when the answer is not one: nothing is decided on half a board.</summary>
+    public static Board? Parse(string json, out string? why)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject root || root["orders"] is not JsonArray orders || root["nodes"] is not JsonArray nodes
+                || root["telemetry"] is not JsonObject telemetry)
+            {
+                why = "orders, nodes or telemetry is missing";
+                return null;
+            }
+            var board = new Board(
+                orders.Select(o => ToOrder(o as JsonObject ?? throw new FormatException("an order is not an object"))).ToList(),
+                nodes.Select(n => ToNode(n as JsonObject ?? throw new FormatException("a node is not an object"))).ToList(),
+                new TelemetryPulse(Date(telemetry, "pulse_at"), Value<bool>(telemetry, "caught_up") ?? false));
+            why = null;
+            return board;
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException)
+        {
+            why = ex.Message;
+            return null;
+        }
+    }
+
+    private static BoardOrder ToOrder(JsonObject o) => new(
+        Required(o, "order"), Required(o, "tenant_id"), Date(o, "queued_at") ?? throw new FormatException("an order has no queued_at"),
+        Value<int>(o, "deadline_seconds"), Value<long>(o, "memory_bytes") ?? 0, Text(o, "compute_api") ?? string.Empty, Text(o, "compute_version"),
+        Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"));
+
+    private static BoardNode ToNode(JsonObject n) => new(
+        Required(n, "node_id"), Required(n, "tenant_id"), Required(n, "name"), Text(n, "state") ?? string.Empty, Value<bool>(n, "holds_key") ?? false,
+        Date(n, "heard_at"), n["devices"] is JsonArray devices ? (JsonArray)devices.DeepClone() : []);
+
+    internal static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+
+    private static string Required(JsonObject o, string name) => Text(o, name) ?? throw new FormatException($"'{name}' is missing");
+
+    private static T? Value<T>(JsonObject o, string name) where T : struct => o[name] is JsonValue v && v.TryGetValue<T>(out var t) ? t : null;
+
+    private static DateTime? Date(JsonObject o, string name) =>
+        Text(o, name) is { } s
+            ? DateTime.Parse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal)
+            : null;
+}
