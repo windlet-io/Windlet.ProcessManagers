@@ -182,7 +182,7 @@ public class PlatformApiClientTests
     {
         var events = new FakeEvents();
         using var service = Looping(events);
-        _settings.SettleMilliseconds = 300;
+        _settings.SettleMilliseconds = 1000;
         _wire.Board = BoardJson();
         // The look on start and the look the first event makes read a board without the order; it reaches the board later.
         _wire.NextBoards.Enqueue(EmptyBoardJson());
@@ -191,7 +191,7 @@ public class PlatformApiClientTests
         Assert.That(await Eventually(() => _wire.Requests.Any(r => r.Method == "GET")), Is.True, "the look on start");
 
         events.Raise(new MarketSignal.Event("NodeStateChangedV1", "WindletMarket-Hosting-n-1"));
-        await Task.Delay(100);
+        Assert.That(await Eventually(() => service.Wakes == 1), Is.True, "the first event taken: it waits for the board");
         events.Raise(new MarketSignal.Event("JobQueuedV1", "WindletMarket-Ordering-o-1"));
         Assert.That(await Eventually(() => _wire.Requests.Any(r => r.Method == "POST")), Is.True, "the order's own look, not the tick an hour away");
         await service.StopAsync(CancellationToken.None);

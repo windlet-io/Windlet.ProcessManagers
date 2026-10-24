@@ -9,8 +9,8 @@ The market's clock. On each look it reads `get-market-board` on the platform's t
 floors, every node with its state and latest readings, the telemetry's pulse), decides, and sends the market's
 platform-scope commands on each account's route, naming itself as who each is for (`X-On-Behalf-Of: system:market-pm`).
 
-It looks on start, `SettleMilliseconds` after one of the market's events, and at the latest `TickSeconds` after the last
-look started (once it ended, when it took longer), for what time decides (a silence, a deadline, a stop's grace). The events come on a LIVE KurrentDB subscription from the end of
+It looks on start, `SettleMilliseconds` after one of the market's events, and otherwise once `TickSeconds` have passed
+since the last look ended, for what time decides (a silence, a deadline, a stop's grace). The events come on a LIVE KurrentDB subscription from the end of
 `$all`, filtered on the server to `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event
 type; `JobQueuedV1`, `JobFailedV1`, `JobStoppedV1`, `NodeFactReportedV1`, `NodeStateChangedV1`, `NodeRegisteredV1`,
 `NodeKeyReplacedV1` and `NodeKeyRevokedV1` wake it, everything else is ignored). An event is only the signal of WHEN: every

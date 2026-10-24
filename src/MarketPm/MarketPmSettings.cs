@@ -19,8 +19,8 @@ public sealed class MarketPmSettings
     /// </summary>
     public string EventStoreLink { get; set; } = string.Empty;
     /// <summary>
-    /// The longest from the start of one look to the next (or its end, when a look takes longer): what time decides (a silence,
-    /// a deadline, a stop's grace) is decided on it.
+    /// How long after a look ends it looks again when no event woke it: what time decides (a silence, a deadline, a stop's
+    /// grace) is decided on it.
     /// </summary>
     public int TickSeconds { get; set; } = 2;
     /// <summary>How long after one of the market's events it looks: the event reaches the board, the read model, a moment later.</summary>

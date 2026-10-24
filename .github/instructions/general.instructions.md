@@ -15,7 +15,7 @@ repository's own that it holds every change to, and what its reviewer reads with
 - It MAY hold a LIVE KurrentDB subscription (from the end, filtered on the server to the streams it reacts to, no
   checkpoint) behind an abstraction it owns (`IMarketEvents`), with a handler table keyed by event type: the event says
   WHEN to look, never what is so. Every look reads the board, each confirmed subscription makes one, and the tick makes
-  one at the latest `TickSeconds` after the last one started, so nothing that happened while it was down or not subscribed is lost.
+  one once `TickSeconds` have passed since the last one ended, so nothing that happened while it was down or not subscribed is lost.
 - Every command's id is made from what it is for, and the component guards it on its own stream, so a second read never
   makes a second placement or stop. A send that fails is logged and counted; the next tick is the retry. There is no
   dead-letter path. What was sent is not sent again within the resend window, and what it holds in flight (a device

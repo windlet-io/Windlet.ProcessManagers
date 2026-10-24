@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,8 +7,8 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// <summary>
 /// market-pm's loop: read the board, decide (<see cref="MarketDecisions"/>), send what was not sent within the window. It looks
 /// on start, again <see cref="MarketPmSettings.SettleMilliseconds"/> after one of the market's events (<see cref="MarketEvents"/>,
-/// on a live subscription from the end of the market's streams) and at the latest <see cref="MarketPmSettings.TickSeconds"/> after
-/// the last look started (once it ended, when it took longer), for what time decides (a silence, a deadline, a stop's grace). An event only says WHEN to look: every look reads the whole
+/// on a live subscription from the end of the market's streams) and otherwise once <see cref="MarketPmSettings.TickSeconds"/> have
+/// passed since the last look ended, for what time decides (a silence, a deadline, a stop's grace). An event only says WHEN to look: every look reads the whole
 /// board, so what happened while it was down or not subscribed is read on the first look after. Never two looks at once. Dark
 /// (<see cref="MarketPmSettings.DispatchEnabled"/> off), it logs what it would send and sends nothing. One replica runs it.
 /// </summary>
@@ -23,6 +22,10 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
 
     /// <summary>The sends that failed since the start: each is tried again on a later look.</summary>
     public long FailedSends { get; private set; }
+
+    /// <summary>The events that woke a look before the tick was due, since the start.</summary>
+    internal int Wakes => Volatile.Read(ref _wakes);
+    private int _wakes;
 
     /// <summary>How long it waits to subscribe again once the store dropped or ended the subscription.</summary>
     internal TimeSpan Resubscribe { get; init; } = TimeSpan.FromSeconds(5);
@@ -40,10 +43,9 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
         {
             while (true)
             {
-                var started = Stopwatch.GetTimestamp();
                 try { await TickAsync(ct); }
                 catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "market-pm: the tick failed"); }
-                if (await WokenAsync(TimeSpan.FromSeconds(settings.TickSeconds) - Stopwatch.GetElapsedTime(started), ct) is not { } why) continue;
+                if (await WokenAsync(ct) is not { } why) continue;
                 logger.LogInformation("market-pm: looks again: {Why}", why);
                 // The board is the read model: the event's change reaches it a moment after the store. An event that arrives
                 // meanwhile stays for the look after this one, so it has its own wait too.
@@ -54,15 +56,16 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
     }
 
     /// <summary>Why an event woke it before the tick was due, or null when the tick came first.</summary>
-    private async Task<string?> WokenAsync(TimeSpan untilTick, CancellationToken ct)
+    private async Task<string?> WokenAsync(CancellationToken ct)
     {
-        if (untilTick <= TimeSpan.Zero) return null;
         using var due = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        due.CancelAfter(untilTick);
+        due.CancelAfter(TimeSpan.FromSeconds(settings.TickSeconds));
         try
         {
             await _wake.Reader.WaitToReadAsync(due.Token);
-            return _wake.Reader.TryRead(out var why) ? why : null;
+            if (!_wake.Reader.TryRead(out var why)) return null;
+            Interlocked.Increment(ref _wakes);
+            return why;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
