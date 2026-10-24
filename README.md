@@ -27,8 +27,8 @@ placement or stop. A command sent is not sent again within `ResendSeconds`; a pl
 until the board shows it (`DispatchLedger`), so no two orders land on one device while the read model catches up. A
 send that fails is logged and counted, and the next tick is the retry: there is no dead-letter path.
 
-A node's silence counts only while the telemetry is trusted (`TelemetryWatch`): an outage of Windlet.Telemetry, a queue
-behind, or market-pm's own start, never loses a node that was talking.
+A node's silence counts only while the telemetry is trusted (`TelemetryWatch`): an outage of Windlet.Telemetry or of
+the API (a board it could not read), a queue behind, or market-pm's own start, never loses a node that was talking.
 
 ## Settings
 

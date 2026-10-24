@@ -102,7 +102,28 @@ public class PlatformApiClientTests
         Assert.That(_wire.Requests.Count(r => r.Method == "POST"), Is.EqualTo(2));
     }
 
-    private MarketPmService Service() => new(_api, _settings, new FakeTimeProvider(Now), NullLogger<MarketPmService>.Instance);
+    [Test]
+    public async Task A_board_it_could_not_read_breaks_the_telemetrys_trust_so_no_node_is_lost_for_the_apis_outage()
+    {
+        var board = JsonNode.Parse(BoardJson())!.AsObject();
+        board["orders"] = new JsonArray();
+        _wire.Board = board.ToJsonString();
+        var clock = new FakeTimeProvider(Now);
+        var service = Service(clock);
+        Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty, "trusted from here");
+
+        _wire.BoardStatus = HttpStatusCode.ServiceUnavailable;
+        clock.Advance(TimeSpan.FromSeconds(100));
+        Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty);
+
+        // The API back: the node could not report through it while it was down, and its readings are 105 s old.
+        _wire.BoardStatus = HttpStatusCode.OK;
+        board["telemetry"]!["pulse_at"] = "2026-10-24T08:01:38Z";
+        _wire.Board = board.ToJsonString();
+        Assert.That(await service.TickAsync(CancellationToken.None), Is.Empty, "not lost: the silence is counted again from the first read");
+    }
+
+    private MarketPmService Service(FakeTimeProvider? clock = null) => new(_api, _settings, clock ?? new FakeTimeProvider(Now), NullLogger<MarketPmService>.Instance);
 
     private static string BoardJson() => new JsonObject
     {

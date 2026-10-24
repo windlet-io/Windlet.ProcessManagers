@@ -36,7 +36,11 @@ public sealed class MarketPmService(PlatformApiClient api, MarketPmSettings sett
     /// <summary>One look at the market. The commands it sent (or would have, dark).</summary>
     internal async Task<IReadOnlyList<MarketCommand>> TickAsync(CancellationToken ct)
     {
-        if (await api.ReadBoardAsync(ct) is not { } board) return [];
+        if (await api.ReadBoardAsync(ct) is not { } board)
+        {
+            _watch.Break();
+            return [];
+        }
         var now = clock.GetUtcNow().UtcDateTime;
         var since = _watch.Observe(board.Telemetry, now);
         _ledger.Align(board, now);

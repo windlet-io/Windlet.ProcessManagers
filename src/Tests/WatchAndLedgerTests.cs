@@ -17,6 +17,9 @@ public class WatchAndLedgerTests
         Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(15), false), Now.AddSeconds(20)), Is.Null, "behind");
         Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(25), true), Now.AddSeconds(30)), Is.EqualTo(Now.AddSeconds(30)), "counted again from here");
         Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(25), true), Now.AddSeconds(56)), Is.Null, "stale");
+        Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(60), true), Now.AddSeconds(60)), Is.EqualTo(Now.AddSeconds(60)));
+        watch.Break();
+        Assert.That(watch.Observe(new TelemetryPulse(Now.AddSeconds(70), true), Now.AddSeconds(70)), Is.EqualTo(Now.AddSeconds(70)), "a board not read breaks it");
     }
 
     [Test]
