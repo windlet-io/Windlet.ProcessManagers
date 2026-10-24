@@ -14,10 +14,14 @@ public sealed class MarketPmSettings
     public string PlatformTenantId { get; set; } = "platform-001";
     /// <summary>
     /// The KurrentDB connection string, for the live subscription to the market's streams only: the flat <c>EVENTSTORE_LINK</c>
-    /// every Windlet component is given, from the environment, never a file.
+    /// every Windlet component is given, from the environment (the testbed's local KurrentDB in the Development settings, as
+    /// every Windlet component has it).
     /// </summary>
     public string EventStoreLink { get; set; } = string.Empty;
-    /// <summary>The longest it goes without a look: what time decides (a silence, a deadline, a stop's grace) is decided on it.</summary>
+    /// <summary>
+    /// The longest from the start of one look to the next (or its end, when a look takes longer): what time decides (a silence,
+    /// a deadline, a stop's grace) is decided on it.
+    /// </summary>
     public int TickSeconds { get; set; } = 2;
     /// <summary>How long after one of the market's events it looks: the event reaches the board, the read model, a moment later.</summary>
     public int SettleMilliseconds { get; set; } = 500;

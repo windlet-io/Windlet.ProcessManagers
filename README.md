@@ -9,8 +9,8 @@ The market's clock. On each look it reads `get-market-board` on the platform's t
 floors, every node with its state and latest readings, the telemetry's pulse), decides, and sends the market's
 platform-scope commands on each account's route, naming itself as who each is for (`X-On-Behalf-Of: system:market-pm`).
 
-It looks on start, `SettleMilliseconds` after one of the market's events, and at the latest every `TickSeconds`, for what
-time decides (a silence, a deadline, a stop's grace). The events come on a LIVE KurrentDB subscription from the end of
+It looks on start, `SettleMilliseconds` after one of the market's events, and at the latest `TickSeconds` after the last
+look started (once it ended, when it took longer), for what time decides (a silence, a deadline, a stop's grace). The events come on a LIVE KurrentDB subscription from the end of
 `$all`, filtered on the server to `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event
 type; `JobQueuedV1`, `JobFailedV1`, `JobStoppedV1`, `NodeFactReportedV1`, `NodeStateChangedV1`, `NodeRegisteredV1`,
 `NodeKeyReplacedV1` and `NodeKeyRevokedV1` wake it, everything else is ignored). An event is only the signal of WHEN: every
@@ -44,7 +44,8 @@ The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey`
 `TickSeconds` (2), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30), `QueueWaitSeconds` (900), `PulseFreshSeconds` (30),
 `ResendSeconds` (30), `SettleMilliseconds` (500: the event reaches the board, the read model, a moment after the store),
 `DispatchEnabled` (off: it decides and logs what it would send). The KurrentDB connection string is the flat
-`EVENTSTORE_LINK` every Windlet component is given, from the environment. It refuses to start without the API, its
+`EVENTSTORE_LINK` every Windlet component is given, from the environment (the testbed's local KurrentDB in
+`appsettings.Development.json`, as every Windlet component has it). It refuses to start without the API, its
 credential and the event store. One replica runs it.
 
 ## Build and run

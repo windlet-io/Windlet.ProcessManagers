@@ -177,6 +177,26 @@ public class PlatformApiClientTests
         await service.StopAsync(CancellationToken.None);
     }
 
+    [Test]
+    public async Task An_event_that_arrives_while_it_waits_for_the_board_gets_a_look_of_its_own()
+    {
+        var events = new FakeEvents();
+        using var service = Looping(events);
+        _settings.SettleMilliseconds = 300;
+        _wire.Board = BoardJson();
+        // The look on start and the look the first event makes read a board without the order; it reaches the board later.
+        _wire.NextBoards.Enqueue(EmptyBoardJson());
+        _wire.NextBoards.Enqueue(EmptyBoardJson());
+        await service.StartAsync(CancellationToken.None);
+        Assert.That(await Eventually(() => _wire.Requests.Any(r => r.Method == "GET")), Is.True, "the look on start");
+
+        events.Raise(new MarketSignal.Event("NodeStateChangedV1", "WindletMarket-Hosting-n-1"));
+        await Task.Delay(100);
+        events.Raise(new MarketSignal.Event("JobQueuedV1", "WindletMarket-Ordering-o-1"));
+        Assert.That(await Eventually(() => _wire.Requests.Any(r => r.Method == "POST")), Is.True, "the order's own look, not the tick an hour away");
+        await service.StopAsync(CancellationToken.None);
+    }
+
     private MarketPmService Service(FakeTimeProvider? clock = null) => new(_api, new FakeEvents(), _settings, clock ?? new FakeTimeProvider(Now), NullLogger<MarketPmService>.Instance);
 
     /// <summary>The whole loop on the system clock, its tick an hour away: only an event can make it look again.</summary>
@@ -220,6 +240,8 @@ public class PlatformApiClientTests
     {
         public ConcurrentQueue<Seen> Requests { get; } = [];
         public string Board { get; set; } = "{}";
+        /// <summary>The boards the next reads answer, in turn, before <see cref="Board"/>.</summary>
+        public ConcurrentQueue<string> NextBoards { get; } = [];
         public HttpStatusCode BoardStatus { get; set; } = HttpStatusCode.OK;
         public HttpStatusCode CommandStatus { get; set; } = HttpStatusCode.Created;
 
@@ -227,7 +249,7 @@ public class PlatformApiClientTests
         {
             var headers = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
             var response = request.Method == HttpMethod.Get
-                ? new HttpResponseMessage(BoardStatus) { Content = new StringContent(Board, Encoding.UTF8, "application/json") }
+                ? new HttpResponseMessage(BoardStatus) { Content = new StringContent(NextBoards.TryDequeue(out var next) ? next : Board, Encoding.UTF8, "application/json") }
                 : new HttpResponseMessage(CommandStatus) { Content = new StringContent("""{"id":"o-1"}""", Encoding.UTF8, "application/json") };
             Requests.Enqueue(new Seen(request.Method.Method, request.RequestUri!.ToString(), headers, request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
             return response;
