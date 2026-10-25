@@ -22,11 +22,11 @@ internal static class Boards
         ["availability"] = new JsonObject { ["state"] = busy ? "busy" : "free" }
     };
 
-    public static BoardNode Node(string id = "n-1", string state = "up", bool key = true, DateTime? heard = null, params JsonObject[] devices) =>
-        new(id, "operator", $"lab-{id}", state, key, heard ?? Now.AddSeconds(-5), devices.Length > 0 ? new JsonArray(devices.Select(d => (JsonNode)d).ToArray()) : new JsonArray(Device()));
+    public static BoardNode Node(string id = "n-1", string state = "up", bool key = true, DateTime? heard = null, long? hostMemory = null, params JsonObject[] devices) =>
+        new(id, "operator", $"lab-{id}", state, key, heard ?? Now.AddSeconds(-5), devices.Length > 0 ? new JsonArray(devices.Select(d => (JsonNode)d).ToArray()) : new JsonArray(Device()), hostMemory);
 
-    public static BoardOrder Queued(string id = "o-1", DateTime? queued = null, int? deadline = null, long memory = 8 * Gb, string api = "cuda", string? version = null) =>
-        new(id, "buyer", queued ?? Now.AddSeconds(-10), deadline, memory, api, version, null, null, null, null);
+    public static BoardOrder Queued(string id = "o-1", DateTime? queued = null, int? deadline = null, long memory = 8 * Gb, string api = "cuda", string? version = null, long? hostMemory = null) =>
+        new(id, "buyer", queued ?? Now.AddSeconds(-10), deadline, memory, api, version, null, null, null, null, hostMemory);
 
     public static BoardOrder Placed(string id = "o-1", string node = "n-1", string device = "gpu-0", DateTime? started = null, int? deadline = null, DateTime? stopping = null) =>
         new(id, "buyer", Now.AddMinutes(-5), deadline, 8 * Gb, "cuda", null, node, device, started, stopping);

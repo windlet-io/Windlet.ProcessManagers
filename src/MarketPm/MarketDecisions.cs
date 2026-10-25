@@ -23,9 +23,9 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// so an outage of the edge or of the queue, or a start, never loses a node that was talking.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
-/// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up and holds a key
-/// (a device is free when it is not busy, runs no live order and is held by no placement in flight); with none, failed
-/// no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
+/// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up, holds a key
+/// and gives each job the host memory the order's size promises (a device is free when it is not busy, runs no live order and is
+/// held by no placement in flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
 /// </list>
 /// </summary>
 public static class MarketDecisions
@@ -89,7 +89,7 @@ public static class MarketDecisions
 
     private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held)
     {
-        foreach (var node in up.Where(n => n.HoldsKey))
+        foreach (var node in up.Where(n => n.HoldsKey && Fit.GivesHostMemory(n, order.HostMemoryBytes)))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

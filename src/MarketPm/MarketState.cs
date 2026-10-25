@@ -39,7 +39,7 @@ public sealed class MarketState
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
             _nodes[node.NodeId] = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
-                ? node with { HeardAt = was.HeardAt, Devices = was.Devices }
+                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes }
                 : node;
     }
 
@@ -80,12 +80,12 @@ public sealed class MarketState
         }
     }
 
-    /// <summary>A node's readings: when it was last heard and its devices. A node not supervised is no node of the market's.</summary>
+    /// <summary>A node's readings: when it was last heard, its devices and the host memory it gives a job. A node not supervised is no node of the market's.</summary>
     public bool Apply(ReadingSignal.Reading reading)
     {
         if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
         if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
-        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone() };
+        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes };
         return true;
     }
 

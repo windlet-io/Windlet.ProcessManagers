@@ -83,6 +83,17 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void An_order_with_a_host_memory_floor_is_placed_only_on_a_node_that_gives_a_job_that_much()
+    {
+        var large = Queued(memory: 32 * Gb, version: "12.8", hostMemory: 64 * Gb);
+        BoardNode Card(string id, long? hostMemory) => Node(id, hostMemory: hostMemory, devices: [Device(memory: 48 * Gb, version: "12.8")]);
+        Assert.That(Decide(Of([large], [Card("n-1", 31586676736), Card("n-2", null)])), Is.Empty, "29.4 GiB is under the floor; a node that says nothing gives nothing");
+        var place = Decide(Of([large], [Card("n-1", 31586676736), Card("n-2", null), Card("n-3", 64 * Gb)])).Single();
+        Assert.That(place.Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-3"));
+        Assert.That(Decide(Of([Queued()], [Card("n-2", null)])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-2"), "an order with no host floor takes any node");
+    }
+
+    [Test]
     public void A_device_is_given_once_whether_it_runs_a_live_order_is_placed_on_now_or_is_held_by_a_placement_in_flight()
     {
         var node = Node(devices: [Device("gpu-0"), Device("gpu-1")]);

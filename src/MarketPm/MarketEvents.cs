@@ -37,9 +37,8 @@ public static class MarketEvents
 
     private static readonly Dictionary<string, Handler> Handlers = new(StringComparer.Ordinal)
     {
-        ["JobQueuedV1"] = (id, tenant, d, applies) => new MarketChange.OrderQueued(new BoardOrder(
-            id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
-            Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null)),
+        ["JobQueuedV1"] = Queued,
+        ["JobQueuedV2"] = Queued,
         ["JobPlacedV1"] = (id, _, d, _) => Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device) : null,
         ["JobStoppingV1"] = (id, _, d, applies) => new MarketChange.OrderStopping(id, At(d, "AskedAt", applies)),
         ["JobFailedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id),
@@ -57,6 +56,11 @@ public static class MarketEvents
         ["NodeKeyReplacedV1"] = (id, _, _, _) => new MarketChange.NodeKey(id, true),
         ["NodeKeyRevokedV1"] = (id, _, _, _) => new MarketChange.NodeKey(id, false)
     };
+
+    /// <summary>An order taken, with its floors; the host memory one is on the second version alone, and only when its size has one.</summary>
+    private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
+        id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
+        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes")));
 
     /// <summary>What an event changes, or null for one market-pm ignores or cannot read.</summary>
     public static MarketChange? Read(string eventType, string stream, ReadOnlySpan<byte> data, ReadOnlySpan<byte> metadata)
@@ -127,8 +131,8 @@ public abstract record ReadingSignal
 {
     public sealed record Live : ReadingSignal;
 
-    /// <summary>A node's readings as the edge took them: its devices verbatim, and when.</summary>
-    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt) : ReadingSignal;
+    /// <summary>A node's readings as the edge took them: its devices verbatim, when, and the host memory it gives each job (null when it said none).</summary>
+    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
     public sealed record Pulse(DateTime At) : ReadingSignal;
@@ -138,7 +142,7 @@ public abstract record ReadingSignal
 
     /// <summary>
     /// A message of the readings exchange (Windlet.Api's <c>RabbitMqReadingsBus</c>), by its type: a reading
-    /// <c>{ nodeId, devices, receivedAt, ... }</c> or the edge's pulse <c>{ pulseAt }</c>; null for anything else.
+    /// <c>{ nodeId, devices, hostMemoryBytes?, receivedAt, ... }</c> or the edge's pulse <c>{ pulseAt }</c>; null for anything else.
     /// </summary>
     public static ReadingSignal? Read(string? type, ReadOnlySpan<byte> body)
     {
@@ -149,7 +153,8 @@ public abstract record ReadingSignal
                 return Time(o, "pulseAt") is { } at ? new Pulse(at) : null;
             if (type is null or ReadingsType)
                 return Board.Text(o, "nodeId") is { } node && o["devices"] is JsonArray devices && Time(o, "receivedAt") is { } received
-                    ? new Reading(node, (JsonArray)devices.DeepClone(), received)
+                    ? new Reading(node, (JsonArray)devices.DeepClone(), received,
+                        o["hostMemoryBytes"] is JsonValue host && host.TryGetValue<long>(out var bytes) ? bytes : null)
                     : null;
             return null;
         }

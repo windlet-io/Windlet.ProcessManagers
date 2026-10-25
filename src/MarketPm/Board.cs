@@ -4,16 +4,22 @@ using System.Text.Json.Nodes;
 
 namespace Windlet.ProcessManagers.MarketPm;
 
-/// <summary>A live order as get-market-board serves it: its account, its floors, where it is placed and since when it runs or is asked to stop.</summary>
+/// <summary>
+/// A live order as get-market-board serves it: its account, its floors (the host memory one only when its size has one), where it
+/// is placed and since when it runs or is asked to stop.
+/// </summary>
 public sealed record BoardOrder(
     string Order, string TenantId, DateTime QueuedAt, int? DeadlineSeconds, long MemoryBytes, string ComputeApi, string? ComputeVersion,
-    string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince)
+    string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null)
 {
     public bool Placed => NodeId is not null;
 }
 
-/// <summary>A node as get-market-board serves it: its state, whether it holds a key, when it was last heard and its latest devices (best-peer's get-hardware-state).</summary>
-public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices)
+/// <summary>
+/// A node as get-market-board serves it: its state, whether it holds a key, when it was last heard, its latest devices (best-peer's
+/// get-hardware-state) and the host memory its latest readings say it gives each job (null when they said none).
+/// </summary>
+public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null)
 {
     public const string Up = "up";
     public bool IsUp => State == Up;
@@ -56,11 +62,11 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
     private static BoardOrder ToOrder(JsonObject o) => new(
         Required(o, "order"), Required(o, "tenant_id"), Date(o, "queued_at") ?? throw new FormatException("an order has no queued_at"),
         Value<int>(o, "deadline_seconds"), Value<long>(o, "memory_bytes") ?? 0, Text(o, "compute_api") ?? string.Empty, Text(o, "compute_version"),
-        Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"));
+        Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"), Value<long>(o, "host_memory_bytes"));
 
     private static BoardNode ToNode(JsonObject n) => new(
         Required(n, "node_id"), Required(n, "tenant_id"), Required(n, "name"), Text(n, "state") ?? string.Empty, Value<bool>(n, "holds_key") ?? false,
-        Date(n, "heard_at"), n["devices"] is JsonArray devices ? (JsonArray)devices.DeepClone() : []);
+        Date(n, "heard_at"), n["devices"] is JsonArray devices ? (JsonArray)devices.DeepClone() : [], Value<long>(n, "host_memory_bytes"));
 
     internal static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 

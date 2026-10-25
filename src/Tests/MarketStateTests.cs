@@ -77,11 +77,11 @@ public class MarketStateTests
         var state = new MarketState();
         state.Load(Of([], [Node(heard: Now.AddSeconds(-5))]), Now);
         var devices = new JsonArray(Device("gpu-1"));
-        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", devices, Now)), Is.True);
+        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", devices, Now, 32 * Gb)), Is.True);
         Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(), Now.AddSeconds(-1))), Is.False, "older");
         Assert.That(state.Apply(new ReadingSignal.Reading("n-9", new JsonArray(), Now)), Is.False, "no node of the market's");
         var node = state.Snapshot(Pulse).Nodes.Single();
-        Assert.That((node.HeardAt, node.Devices.ToJsonString()), Is.EqualTo(((DateTime?)Now, devices.ToJsonString())));
+        Assert.That((node.HeardAt, node.Devices.ToJsonString(), node.HostMemoryBytes), Is.EqualTo(((DateTime?)Now, devices.ToJsonString(), (long?)(32 * Gb))));
         Assert.That(state.Snapshot(Pulse).Telemetry, Is.EqualTo(Pulse));
     }
 
@@ -91,10 +91,11 @@ public class MarketStateTests
         var state = new MarketState();
         state.Load(Of([], [Node(heard: Now.AddMinutes(-10))]), Now);
         var devices = new JsonArray(Device("gpu-1"));
-        state.Apply(new ReadingSignal.Reading("n-1", devices, Now));
-        state.Load(Of([], [Node(state: "lost", heard: Now.AddMinutes(-10))]), Now.AddSeconds(5));
+        state.Apply(new ReadingSignal.Reading("n-1", devices, Now, 32 * Gb));
+        state.Load(Of([], [Node(state: "lost", heard: Now.AddMinutes(-10), hostMemory: 16 * Gb)]), Now.AddSeconds(5));
         var node = state.Snapshot(Pulse).Nodes.Single();
-        Assert.That((node.State, node.HeardAt, node.Devices.ToJsonString()), Is.EqualTo(("lost", (DateTime?)Now, devices.ToJsonString())), "its state the board's, its readings the latest");
+        Assert.That((node.State, node.HeardAt, node.Devices.ToJsonString(), node.HostMemoryBytes), Is.EqualTo(("lost", (DateTime?)Now, devices.ToJsonString(), (long?)(32 * Gb))),
+            "its state the board's, its readings the latest");
 
         state.Load(Of([], [Node(heard: Now.AddSeconds(3))]), Now.AddSeconds(5));
         Assert.That(state.Snapshot(Pulse).Nodes.Single().HeardAt, Is.EqualTo(Now.AddSeconds(3)), "a board ahead is the board's");

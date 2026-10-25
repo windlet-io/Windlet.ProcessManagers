@@ -28,6 +28,20 @@ public class MarketEventsTests
     }
 
     [Test]
+    public void A_job_queued_on_its_second_version_is_the_order_with_its_host_memory_floor_too()
+    {
+        var floors = new JsonObject
+        {
+            ["TenantId"] = "Buyer", ["Size"] = "large", ["Image"] = "x/y:1", ["MemoryBytes"] = 32 * Gb, ["ComputeApi"] = "cuda", ["ComputeVersion"] = "12.8",
+            ["HostMemoryBytes"] = 64 * Gb, ["PricePerSecond"] = 0.001, ["Currency"] = "EUR", ["QueuedAt"] = "2026-10-24T07:59:50Z"
+        };
+        Assert.That(Read("JobQueuedV2", Order, floors, Meta("o-1", "BUYER")),
+            Is.EqualTo(new MarketChange.OrderQueued(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 32 * Gb, "cuda", "12.8", null, null, null, null, 64 * Gb))));
+        floors["HostMemoryBytes"] = null;
+        Assert.That(((MarketChange.OrderQueued)Read("JobQueuedV2", Order, floors, Meta("o-1"))!).Order.HostMemoryBytes, Is.Null, "a size with no host floor");
+    }
+
+    [Test]
     public void The_orders_course_is_read_from_its_events_and_its_nodes_facts()
     {
         Assert.Multiple(() =>
@@ -93,7 +107,9 @@ public class MarketEventsTests
         var reading = ReadingSignal.Read("NodeReadings", """{"tenantId":"op","nodeId":"n-1","node":"lab-a","driver":"550","devices":[{"id":"gpu-0"}],"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That(reading, Is.TypeOf<ReadingSignal.Reading>());
         var r = (ReadingSignal.Reading)reading!;
-        Assert.That((r.NodeId, r.Devices.ToJsonString(), r.ReceivedAt), Is.EqualTo(("n-1", """[{"id":"gpu-0"}]""", Now)));
+        Assert.That((r.NodeId, r.Devices.ToJsonString(), r.ReceivedAt, r.HostMemoryBytes), Is.EqualTo(("n-1", """[{"id":"gpu-0"}]""", Now, (long?)null)));
+        var giving = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"hostMemoryBytes":31586676736,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
+        Assert.That(((ReadingSignal.Reading)giving!).HostMemoryBytes, Is.EqualTo(31586676736), "the host memory the node gives each job");
 
         Assert.That(ReadingSignal.Read("EdgePulse", """{"pulseAt":"2026-10-24T08:00:00Z"}"""u8), Is.EqualTo(new ReadingSignal.Pulse(Now)));
         Assert.That(ReadingSignal.Read("EdgePulse", """{"nodeId":"n-1","devices":[],"receivedAt":"2026-10-24T08:00:00Z"}"""u8), Is.Null, "a pulse is not a reading");

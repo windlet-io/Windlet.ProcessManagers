@@ -81,12 +81,13 @@ public class WatchAndLedgerTests
             ["orders"] = new JsonArray(new JsonObject
             {
                 ["order"] = "o-1", ["tenant_id"] = "buyer", ["queued_at"] = "2026-10-24T07:59:50Z", ["deadline_seconds"] = null, ["memory_bytes"] = 8 * Gb,
-                ["compute_api"] = "cuda", ["compute_version"] = "12.0", ["node_id"] = null, ["device"] = null, ["started_at"] = null, ["stopping_since"] = null
+                ["compute_api"] = "cuda", ["compute_version"] = "12.0", ["node_id"] = null, ["device"] = null, ["started_at"] = null, ["stopping_since"] = null,
+                ["host_memory_bytes"] = 16 * Gb
             }),
             ["nodes"] = new JsonArray(new JsonObject
             {
                 ["node_id"] = "n-1", ["tenant_id"] = "operator", ["name"] = "lab-a", ["state"] = "up", ["holds_key"] = true,
-                ["heard_at"] = "2026-10-24T07:59:55.1234567", ["driver"] = "580.95", ["devices"] = new JsonArray(Device())
+                ["heard_at"] = "2026-10-24T07:59:55.1234567", ["driver"] = "580.95", ["devices"] = new JsonArray(Device()), ["host_memory_bytes"] = 32 * Gb
             }),
             ["telemetry"] = new JsonObject { ["pulse_at"] = "2026-10-24T07:59:58Z", ["caught_up"] = true }
         };
@@ -94,9 +95,9 @@ public class WatchAndLedgerTests
         Assert.That(why, Is.Null);
         Assert.Multiple(() =>
         {
-            Assert.That(board.Orders.Single(), Is.EqualTo(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", "12.0", null, null, null, null)));
+            Assert.That(board.Orders.Single(), Is.EqualTo(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", "12.0", null, null, null, null, 16 * Gb)));
             var node = board.Nodes.Single();
-            Assert.That((node.NodeId, node.TenantId, node.Name, node.IsUp, node.HoldsKey), Is.EqualTo(("n-1", "operator", "lab-a", true, true)));
+            Assert.That((node.NodeId, node.TenantId, node.Name, node.IsUp, node.HoldsKey, node.HostMemoryBytes), Is.EqualTo(("n-1", "operator", "lab-a", true, true, (long?)(32 * Gb))));
             Assert.That(node.HeardAt, Is.EqualTo(Now.AddSeconds(-5).AddTicks(1234567)), "a time with no zone is the platform's, UTC");
             Assert.That(node.HeardAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
             Assert.That(Fit.Id((JsonObject)node.Devices.Single()!), Is.EqualTo("gpu-0"));
