@@ -94,6 +94,25 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void A_node_takes_orders_only_while_the_host_memory_its_jobs_share_holds_their_floors_together()
+    {
+        var a100 = Node(hostMemory: 64 * Gb, devices: Enumerable.Range(0, 7).Select(i => Device($"mig-{i}", memory: 10 * Gb)).ToArray());
+        var smalls = Enumerable.Range(1, 7).Select(i => Queued($"o-{i}", queued: Now.AddSeconds(-20 + i), hostMemory: 16 * Gb)).ToList();
+        Assert.That(Decide(Of(smalls, [a100])).Select(c => c.Order), Is.EqualTo(new[] { "o-1", "o-2", "o-3", "o-4" }), "four of 16 GiB fill 64; three wait, seven slices free");
+
+        var pool = Node(hostMemory: 32 * Gb, devices: [Device("gpu-0", memory: 32 * Gb, version: "12.8"), Device("gpu-1", memory: 32 * Gb, version: "12.8")]);
+        var medium = Queued("o-2", memory: 24 * Gb, version: "12.8", hostMemory: 32 * Gb);
+        Assert.That(Decide(Of([Placed("o-1", device: "gpu-0", hostMemory: 32 * Gb), medium], [pool])), Is.Empty, "the running medium holds the pool; gpu-1 is free");
+        Assert.That(Decide(Of([medium], [pool])).Single().Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-0"), "once it ended");
+        Assert.That(Decide(Of([Queued("o-1", hostMemory: 32 * Gb), medium], [pool]), inFlight: [new Placement("o-1", "n-1", "gpu-0", Now.AddSeconds(-2))]), Is.Empty,
+            "a placement in flight holds its order's floor");
+        Assert.That(Decide(Of([Placed("o-1", device: "gpu-0"), medium], [pool])).Single().Order, Is.EqualTo("o-2"), "an order queued before the floors holds none here");
+        var other = Node("n-2", hostMemory: 32 * Gb, devices: [Device("gpu-0", memory: 32 * Gb, version: "12.8")]);
+        Assert.That(Decide(Of([Placed("o-1", device: "gpu-0", hostMemory: 32 * Gb), medium], [pool, other])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-2"),
+            "another node's pool is its own");
+    }
+
+    [Test]
     public void A_device_is_given_once_whether_it_runs_a_live_order_is_placed_on_now_or_is_held_by_a_placement_in_flight()
     {
         var node = Node(devices: [Device("gpu-0"), Device("gpu-1")]);

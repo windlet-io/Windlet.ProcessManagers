@@ -28,8 +28,8 @@ internal static class Boards
     public static BoardOrder Queued(string id = "o-1", DateTime? queued = null, int? deadline = null, long memory = 8 * Gb, string api = "cuda", string? version = null, long? hostMemory = null) =>
         new(id, "buyer", queued ?? Now.AddSeconds(-10), deadline, memory, api, version, null, null, null, null, hostMemory);
 
-    public static BoardOrder Placed(string id = "o-1", string node = "n-1", string device = "gpu-0", DateTime? started = null, int? deadline = null, DateTime? stopping = null) =>
-        new(id, "buyer", Now.AddMinutes(-5), deadline, 8 * Gb, "cuda", null, node, device, started, stopping);
+    public static BoardOrder Placed(string id = "o-1", string node = "n-1", string device = "gpu-0", DateTime? started = null, int? deadline = null, DateTime? stopping = null, long? hostMemory = null) =>
+        new(id, "buyer", Now.AddMinutes(-5), deadline, 8 * Gb, "cuda", null, node, device, started, stopping, hostMemory);
 
     public static Board Of(IEnumerable<BoardOrder>? orders = null, IEnumerable<BoardNode>? nodes = null, TelemetryPulse? pulse = null) =>
         new((orders ?? []).ToList(), (nodes ?? []).ToList(), pulse ?? new TelemetryPulse(Now.AddSeconds(-5), true));

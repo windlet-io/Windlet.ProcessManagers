@@ -109,7 +109,7 @@ public class MarketEventsTests
         var r = (ReadingSignal.Reading)reading!;
         Assert.That((r.NodeId, r.Devices.ToJsonString(), r.ReceivedAt, r.HostMemoryBytes), Is.EqualTo(("n-1", """[{"id":"gpu-0"}]""", Now, (long?)null)));
         var giving = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"hostMemoryBytes":31586676736,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
-        Assert.That(((ReadingSignal.Reading)giving!).HostMemoryBytes, Is.EqualTo(31586676736), "the host memory the node gives each job");
+        Assert.That(((ReadingSignal.Reading)giving!).HostMemoryBytes, Is.EqualTo(31586676736), "the host memory the node's jobs share");
 
         Assert.That(ReadingSignal.Read("EdgePulse", """{"pulseAt":"2026-10-24T08:00:00Z"}"""u8), Is.EqualTo(new ReadingSignal.Pulse(Now)));
         Assert.That(ReadingSignal.Read("EdgePulse", """{"nodeId":"n-1","devices":[],"receivedAt":"2026-10-24T08:00:00Z"}"""u8), Is.Null, "a pulse is not a reading");

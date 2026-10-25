@@ -17,7 +17,7 @@ public sealed record BoardOrder(
 
 /// <summary>
 /// A node as get-market-board serves it: its state, whether it holds a key, when it was last heard, its latest devices (best-peer's
-/// get-hardware-state) and the host memory its latest readings say it gives each job (null when they said none).
+/// get-hardware-state) and the host memory its latest readings say its jobs share (null when they said none).
 /// </summary>
 public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null)
 {

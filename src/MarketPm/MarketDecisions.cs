@@ -24,8 +24,9 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
 /// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up, holds a key
-/// and gives each job the host memory the order's size promises (a device is free when it is not busy, runs no live order and is
-/// held by no placement in flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
+/// and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
+/// on this read, still holds the order's (a device is free when it is not busy, runs no live order and is held by no placement in
+/// flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
 /// </list>
 /// </summary>
 public static class MarketDecisions
@@ -55,6 +56,13 @@ public static class MarketDecisions
         var held = new HashSet<(string, string)>(board.Orders.Where(o => o.Placed && o.Device is not null).Select(o => (o.NodeId!, o.Device!)));
         held.UnionWith(inFlight.Select(p => (p.NodeId, p.Device)));
         var placing = inFlight.Select(p => p.Order).ToHashSet(StringComparer.Ordinal);
+        var floors = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var o in board.Orders) floors.TryAdd(o.Order, o.HostMemoryBytes ?? 0);
+        var holding = new Dictionary<string, long>(StringComparer.Ordinal);
+        void Hold(string nodeId, long bytes) => holding[nodeId] = holding.GetValueOrDefault(nodeId) + bytes;
+        foreach (var o in board.Orders.Where(o => o.Placed && o.NodeId is not null)) Hold(o.NodeId!, o.HostMemoryBytes ?? 0);
+        var placed = board.Orders.Where(o => o.Placed).Select(o => o.Order).ToHashSet(StringComparer.Ordinal);
+        foreach (var p in inFlight.Where(p => !placed.Contains(p.Order))) Hold(p.NodeId, floors.GetValueOrDefault(p.Order));
 
         foreach (var order in board.Orders)
         {
@@ -73,9 +81,10 @@ public static class MarketDecisions
             }
             if (placing.Contains(order.Order)) continue;
 
-            if (FreeDevice(order, up.Values, held) is { } free)
+            if (FreeDevice(order, up.Values, held, holding) is { } free)
             {
                 held.Add((free.Node.NodeId, free.Device));
+                Hold(free.Node.NodeId, order.HostMemoryBytes ?? 0);
                 commands.Add(OrderCommand("place-job", "PlaceJob", order, $"{free.Node.NodeId}|{free.Device}", $"on {free.Node.Name} of {free.Node.TenantId}, {free.Device}",
                     ("NodeId", free.Node.NodeId), ("Node", free.Node.Name), ("NodeTenantId", free.Node.TenantId), ("Device", free.Device)));
                 continue;
@@ -87,9 +96,9 @@ public static class MarketDecisions
         return commands;
     }
 
-    private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held)
+    private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding)
     {
-        foreach (var node in up.Where(n => n.HoldsKey && Fit.GivesHostMemory(n, order.HostMemoryBytes)))
+        foreach (var node in up.Where(n => n.HoldsKey && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

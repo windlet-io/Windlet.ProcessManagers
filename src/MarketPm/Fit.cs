@@ -13,11 +13,12 @@ public static class Fit
     public static bool IsBusy(JsonObject device) => device["availability"] is JsonObject a && Board.Text(a, "state") == "busy";
 
     /// <summary>
-    /// Whether a node gives each job the host memory an order's size promises: always for an order with no host floor; for one
-    /// with a floor, only when the node's readings said how much it gives a job, and that is the floor or more.
+    /// Whether a node gives an order the host memory its size promises: always for an order with no host floor; for one with a
+    /// floor, only when the node's readings said how much host memory its jobs share, and that, less what its other orders
+    /// hold (their floors), is the floor or more.
     /// </summary>
-    public static bool GivesHostMemory(BoardNode node, long? hostMemoryBytes) =>
-        hostMemoryBytes is not > 0 || node.HostMemoryBytes >= hostMemoryBytes;
+    public static bool GivesHostMemory(BoardNode node, long? hostMemoryBytes, long held = 0) =>
+        hostMemoryBytes is not > 0 || node.HostMemoryBytes - held >= hostMemoryBytes;
 
     /// <summary>
     /// Whether a device meets the floors a device is held to: its memory, and the compute API at the order's version or newer. The

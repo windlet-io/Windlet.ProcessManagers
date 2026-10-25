@@ -131,7 +131,7 @@ public abstract record ReadingSignal
 {
     public sealed record Live : ReadingSignal;
 
-    /// <summary>A node's readings as the edge took them: its devices verbatim, when, and the host memory it gives each job (null when it said none).</summary>
+    /// <summary>A node's readings as the edge took them: its devices verbatim, when, and the host memory its jobs share (null when it said none).</summary>
     public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
