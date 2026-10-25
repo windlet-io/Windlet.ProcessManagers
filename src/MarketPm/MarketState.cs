@@ -32,7 +32,7 @@ public sealed class MarketState
     /// </summary>
     public void Load(Board board, DateTime now)
     {
-        foreach (var old in _gone.Where(g => now - g.Value > GoneFor).Select(g => g.Key).ToList()) _gone.Remove(old);
+        Forget(now);
         var heard = _nodes.Values.Where(n => n.HeardAt is not null).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         _orders.Clear();
         _nodes.Clear();
@@ -58,7 +58,7 @@ public sealed class MarketState
             case MarketChange.OrderStopping s:
                 return Change(s.Order, o => o with { StoppingSince = s.Since });
             case MarketChange.OrderEnded e:
-                _gone[e.Order] = now;
+                Gone(e.Order, now);
                 return _orders.Remove(e.Order);
             case MarketChange.NodeRegistered r:
                 if (_nodes.TryGetValue(r.NodeId, out var known))
@@ -72,8 +72,8 @@ public sealed class MarketState
                 return _nodes.TryGetValue(k.NodeId, out var keyed) && Set(keyed with { HoldsKey = k.Holds });
             case MarketChange.Deleted d:
                 var gone = false;
-                if (d.Order is { } order) { _gone[order] = now; gone |= _orders.Remove(order); }
-                if (d.NodeId is { } node) { _gone[node] = now; gone |= _nodes.Remove(node); }
+                if (d.Order is { } order) { Gone(order, now); gone |= _orders.Remove(order); }
+                if (d.NodeId is { } node) { Gone(node, now); gone |= _nodes.Remove(node); }
                 return gone;
             default:
                 return false;
@@ -92,6 +92,17 @@ public sealed class MarketState
     /// <summary>The board to decide on: every live order, oldest first, and every node.</summary>
     public Board Snapshot(TelemetryPulse pulse) =>
         new(_orders.Values.OrderBy(o => o.QueuedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _nodes.Values.ToList(), pulse);
+
+    private void Gone(string id, DateTime now)
+    {
+        Forget(now);
+        _gone[id] = now;
+    }
+
+    private void Forget(DateTime now)
+    {
+        foreach (var old in _gone.Where(g => now - g.Value > GoneFor).Select(g => g.Key).ToList()) _gone.Remove(old);
+    }
 
     private bool Change(string order, Func<BoardOrder, BoardOrder> change)
     {

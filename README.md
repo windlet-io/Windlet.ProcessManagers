@@ -46,7 +46,7 @@ until its event arrives (`DispatchLedger`), so no two orders land on one device.
 and tried again once `RetrySeconds` pass: there is no dead-letter path.
 
 A node's silence counts only while the readings are trusted (`TelemetryWatch`): the edge's pulse within
-`PulseFreshSeconds` and market-pm's readings queue live, for the whole silence bound. An outage of the edge (its pulse
+`PulseFreshSeconds`, market-pm's readings queue live and its state aligned, for the whole silence bound. An outage of the edge (its pulse
 goes stale), a dropped queue (a reading sent meanwhile is gone) or market-pm's own start never loses a node that was talking.
 
 ## Settings

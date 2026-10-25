@@ -205,6 +205,44 @@ public class MarketPmServiceTests
     }
 
     [Test]
+    public async Task The_trust_counts_from_the_alignment_so_the_readings_get_the_whole_bound_to_reach_the_nodes_the_board_brings()
+    {
+        // The telemetry's index, and so the board, ten minutes behind; the readings queue and the pulse live long before the store.
+        _wire.Board = BoardJson(order: false, heard: "2026-10-24T07:50:00Z");
+        using var service = await StartAsync();
+        _readings.Raise(new ReadingSignal.Live());
+        Assert.That(await Run(TimeSpan.FromSeconds(260), Lost, t =>
+        {
+            if (t == TimeSpan.FromSeconds(100)) _events.Raise(new MarketSignal.Live());
+            PulseEvery10s(t);
+        }), Is.True);
+        Assert.That(LostAt(), Is.InRange(Now.AddSeconds(190), Now.AddSeconds(200)), "a whole bound after the alignment at 08:01:40, not on it");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task An_order_whose_wait_is_months_away_is_slept_towards_and_the_loop_keeps_deciding()
+    {
+        _wire.Board = BoardJson(order: false, node: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Reads == 1), Is.True);
+        _events.Raise(Event("JobQueuedV1", "WindletMarket-Ordering-o-1", new JsonObject
+        {
+            ["TenantId"] = "buyer", ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda", ["DeadlineSeconds"] = 5_000_000, ["QueuedAt"] = "2026-10-24T07:59:50Z"
+        }, Meta("o-1")));
+        await Run(TimeSpan.FromSeconds(30), () => false);
+        Assert.That(service.ExecuteTask!.IsFaulted, Is.False);
+
+        _events.Raise(Event("NodeRegisteredV1", "WindletMarket-Hosting-n-1", new JsonObject { ["TenantId"] = "operator", ["Name"] = "lab-a" }, Meta("n-1", "operator")));
+        _events.Raise(Event("NodeStateChangedV1", "WindletMarket-Hosting-n-1", new JsonObject { ["State"] = "up" }, Meta("n-1")));
+        _readings.Raise(new ReadingSignal.Live());
+        _readings.Raise(new ReadingSignal.Reading("n-1", new JsonArray(Device()), Now.AddSeconds(30)));
+        Assert.That(await Eventually(() => _wire.Commands.Any(c => c.Schema == "place-job")), Is.True);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task A_realignment_on_a_board_behind_the_readings_does_not_lose_a_node_just_heard()
     {
         _wire.Board = BoardJson(order: false);

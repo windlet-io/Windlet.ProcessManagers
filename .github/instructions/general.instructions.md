@@ -26,7 +26,7 @@ repository's own that it holds every change to, and what its reviewer reads with
   passes. There is no dead-letter path. What was sent is not sent again within the resend window, and what it holds in
   flight (a device placed on) is held until its event arrives.
 - A decision on silence counts only while what reports the silence is current: market-pm loses no node unless the edge's
-  pulse has been fresh and its readings queue live for the whole silence bound.
+  pulse has been fresh, its readings queue live and its state aligned for the whole silence bound.
 - Decisions live in pure classes, the clock passed in (`MarketDecisions`, `MarketState`, `MarketTimes`, `TelemetryWatch`,
   `DispatchLedger`); the loop only moves bytes between the API, the subscriptions and them.
 - Its own host: a generic host with no web server, on the runtime image, one resident `BackgroundService` per process

@@ -2,9 +2,10 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// Since when the readings have reached market-pm without a break: the edge's pulse fresh (within <c>PulseFresh</c>) on every
-/// look, and market-pm's queue on the readings exchange live. A pulse stale breaks it (the edge down: the nodes could not report
-/// through it either), and so does the queue dropping (<see cref="Break"/>: a reading sent meanwhile is gone), so a node's
-/// silence counts only from when the readings could be trusted again.
+/// look, market-pm's queue on the readings exchange live, and its state aligned. A pulse stale breaks it (the edge down: the
+/// nodes could not report through it either), and so do the queue dropping and the state not aligned (<see cref="Break"/>: a
+/// reading sent meanwhile is gone, or its node not known yet), so a node's silence counts only from when the readings could be
+/// trusted again.
 /// </summary>
 public sealed class TelemetryWatch(TimeSpan pulseFresh)
 {

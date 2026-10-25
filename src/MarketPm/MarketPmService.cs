@@ -30,8 +30,12 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
     private readonly MarketState _state = new();
     private readonly TelemetryWatch _watch = new(TimeSpan.FromSeconds(settings.PulseFreshSeconds));
     private readonly DispatchLedger _ledger = new(TimeSpan.FromSeconds(settings.ResendSeconds), TimeSpan.FromSeconds(settings.RetrySeconds));
-    // What was folded since the store subscription was confirmed, until the second read: folded again onto each read.
-    private readonly List<object> _sinceLive = [];
+    // What was folded since the store subscription was confirmed, until the second read: folded again onto each read, the
+    // changes in turn and then each node's latest reading.
+    private readonly List<MarketChange> _sinceLive = [];
+    private readonly Dictionary<string, ReadingSignal.Reading> _readSinceLive = new(StringComparer.Ordinal);
+    /// <summary>The longest it sleeps at once: a moment further off is slept towards in steps.</summary>
+    private static readonly TimeSpan LongestSleep = TimeSpan.FromHours(1);
     private bool _aligned, _readingsLive;
     private DateTime? _alignAt, _alignAgainAt, _pulseAt, _trustedSince;
     private int _aligns;
@@ -64,8 +68,14 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
             {
                 await WaitAsync(NextWake(Now), ct);
                 while (_inputs.Reader.TryRead(out var input)) Handle(input, Now);
-                // Aligned or not: a pulse gone stale meanwhile breaks the trust now, not when the pulse is back.
-                _trustedSince = _watch.Observe(Pulse, Now);
+                // A node's silence counts only on a state aligned for the whole bound: until aligned the trust is broken, so the
+                // readings get the whole bound to reach the nodes the board brings; aligned, a pulse gone stale breaks it at once.
+                if (_aligned) _trustedSince = _watch.Observe(Pulse, Now);
+                else
+                {
+                    _watch.Break();
+                    _trustedSince = null;
+                }
                 if (_alignAt is { } align && Now >= align) await AlignAsync(ct);
                 if (_alignAgainAt is { } again && Now >= again) await AlignAgainAsync(ct);
                 if (!_aligned) continue;
@@ -82,6 +92,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
         if (_inputs.Reader.TryPeek(out _)) return;
         var delay = until is { } at ? at - Now : Timeout.InfiniteTimeSpan;
         if (until is not null && delay <= TimeSpan.Zero) return;
+        if (delay > LongestSleep) delay = LongestSleep;
         using var due = new CancellationTokenSource(delay, clock);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, due.Token);
         try { await _inputs.Reader.WaitToReadAsync(either.Token); }
@@ -90,8 +101,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
 
     /// <summary>
     /// The first moment something is due: an alignment, a decision of the clock's, a command held that lapses, and the edge's
-    /// pulse going stale while it is trusted, aligned or not, so a pulse that stops breaks the trust then and not when the
-    /// pulse comes back.
+    /// pulse going stale while it is trusted, so a pulse that stops breaks the trust then and not when the pulse comes back.
     /// </summary>
     private DateTime? NextWake(DateTime now)
     {
@@ -118,6 +128,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
                 logger.LogInformation("market-pm: live on '{Prefix}*'; the board is read in {Settle}s", MarketEvents.StreamPrefix, settings.AlignSettleSeconds);
                 _aligned = false;
                 _sinceLive.Clear();
+                _readSinceLive.Clear();
                 (_alignAt, _alignAgainAt) = (now + TimeSpan.FromSeconds(settings.AlignSettleSeconds), null);
                 break;
             case FromStore { Signal: MarketSignal.Event e }:
@@ -135,7 +146,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
                 break;
             case FromBroker { Signal: ReadingSignal.Reading r }:
                 _state.Apply(r);
-                if (Folding) _sinceLive.Add(r);
+                if (Folding && (!_readSinceLive.TryGetValue(r.NodeId, out var held) || r.ReceivedAt > held.ReceivedAt)) _readSinceLive[r.NodeId] = r;
                 break;
             case FromBroker { Signal: ReadingSignal.Pulse p }:
                 if (_pulseAt is null || p.At > _pulseAt) _pulseAt = p.At;
@@ -176,6 +187,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
         Load(board);
         _alignAgainAt = null;
         _sinceLive.Clear();
+        _readSinceLive.Clear();
         logger.LogInformation("market-pm: aligned again on the board, {Orders} live orders and {Nodes} nodes", _state.Orders, _state.Nodes);
     }
 
@@ -184,9 +196,8 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
     {
         var now = Now;
         _state.Load(board, now);
-        foreach (var folded in _sinceLive)
-            if (folded is MarketChange change) _state.Apply(change, now);
-            else if (folded is ReadingSignal.Reading reading) _state.Apply(reading);
+        foreach (var change in _sinceLive) _state.Apply(change, now);
+        foreach (var reading in _readSinceLive.Values) _state.Apply(reading);
     }
 
     private async Task DecideAsync(CancellationToken ct)
