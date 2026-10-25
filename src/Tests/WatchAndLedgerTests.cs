@@ -4,7 +4,7 @@ using static Tests.Boards;
 
 namespace Tests;
 
-/// <summary>Since when the telemetry is trusted, and what market-pm holds of what it sent until the board shows it.</summary>
+/// <summary>Since when the readings are trusted, and what market-pm holds of what it sent until its state shows it.</summary>
 public class WatchAndLedgerTests
 {
     [Test]
@@ -31,7 +31,24 @@ public class WatchAndLedgerTests
         ledger.Align(Of([Queued(queued: Now.AddHours(-1))]), Now.AddSeconds(29));
         Assert.That(ledger.SentRecently(fail), Is.True);
         ledger.Align(Of([Queued(queued: Now.AddHours(-1))]), Now.AddSeconds(30));
-        Assert.That(ledger.SentRecently(fail), Is.False, "the next tick is the retry");
+        Assert.That(ledger.SentRecently(fail), Is.False, "the window passed: sent again if still due");
+    }
+
+    [Test]
+    public void A_command_the_api_did_not_take_is_held_for_the_retry_window_and_the_first_lapse_is_when_to_decide_again()
+    {
+        var ledger = new DispatchLedger(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
+        Assert.That(ledger.NextExpiry(), Is.Null);
+        var place = Decide(Of([Queued()], [Node()])).Single();
+        var fail = Decide(Of([Queued("o-2", queued: Now.AddHours(-1))])).Single();
+        ledger.Sent(place, Now);
+        ledger.Failed(fail, Now.AddSeconds(1));
+        Assert.That(ledger.NextExpiry(), Is.EqualTo(Now.AddSeconds(6)), "the failed one's retry");
+
+        ledger.Align(Of([Queued(), Queued("o-2", queued: Now.AddHours(-1))]), Now.AddSeconds(6));
+        Assert.That(ledger.SentRecently(fail), Is.False, "tried again");
+        Assert.That(ledger.SentRecently(place), Is.True);
+        Assert.That(ledger.NextExpiry(), Is.EqualTo(Now.AddSeconds(30)), "the placement's window");
     }
 
     [Test]
@@ -53,7 +70,7 @@ public class WatchAndLedgerTests
 
         ledger.Sent(place, Now);
         ledger.Align(Of([Queued()]), Now.AddSeconds(30));
-        Assert.That(ledger.InFlight, Is.Empty, "never shown: placed again on a later tick");
+        Assert.That(ledger.InFlight, Is.Empty, "never shown: placed again");
     }
 
     [Test]

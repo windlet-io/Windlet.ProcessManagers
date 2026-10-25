@@ -1,0 +1,112 @@
+using System.Text.Json.Nodes;
+
+namespace Windlet.ProcessManagers.MarketPm;
+
+/// <summary>
+/// What market-pm supervises, its own process state: every live order and every node, as the board said at the alignment and
+/// as the market's events and the nodes' readings changed it since. Pure: the alignment loads it, a change or a reading folds
+/// into it, and <see cref="Snapshot"/> is the board <see cref="MarketDecisions"/> decides on.
+/// <list type="bullet">
+/// <item>Every fold is a set, never a toggle, so an event folded twice (the alignment's board already showed it, and the
+/// subscription delivered it again) leaves what once did; an order's queuing never undoes its placement.</item>
+/// <item>An order or node that ended or was deleted is remembered for <see cref="GoneFor"/>, so an alignment's board that
+/// still shows it does not bring it back.</item>
+/// </list>
+/// </summary>
+public sealed class MarketState
+{
+    public static readonly TimeSpan GoneFor = TimeSpan.FromMinutes(10);
+
+    private readonly Dictionary<string, BoardOrder> _orders = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BoardNode> _nodes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTime> _gone = new(StringComparer.Ordinal);
+
+    public int Orders => _orders.Count;
+    public int Nodes => _nodes.Count;
+
+    /// <summary>The board as the alignment read it, in place of what was supervised; what ended since is still gone.</summary>
+    public void Load(Board board, DateTime now)
+    {
+        _orders.Clear();
+        _nodes.Clear();
+        Merge(board, now);
+    }
+
+    /// <summary>What the board shows that is not supervised yet and has not ended: added, nothing else changed.</summary>
+    public int Merge(Board board, DateTime now)
+    {
+        foreach (var old in _gone.Where(g => now - g.Value > GoneFor).Select(g => g.Key).ToList()) _gone.Remove(old);
+        var added = 0;
+        foreach (var order in board.Orders)
+            if (!_gone.ContainsKey(order.Order) && _orders.TryAdd(order.Order, order)) added++;
+        foreach (var node in board.Nodes)
+            if (!_gone.ContainsKey(node.NodeId) && _nodes.TryAdd(node.NodeId, node)) added++;
+        return added;
+    }
+
+    /// <summary>One of the market's events folded in; false when it changed nothing supervised.</summary>
+    public bool Apply(MarketChange change, DateTime now)
+    {
+        switch (change)
+        {
+            case MarketChange.OrderQueued q:
+                if (_gone.ContainsKey(q.Order.Order)) return false;
+                return _orders.TryAdd(q.Order.Order, q.Order);
+            case MarketChange.OrderPlaced p:
+                return Change(p.Order, o => o with { NodeId = p.NodeId, Device = p.Device });
+            case MarketChange.OrderStarted s:
+                return Change(s.Order, o => o.StartedAt is null ? o with { StartedAt = s.At } : o);
+            case MarketChange.OrderStopping s:
+                return Change(s.Order, o => o with { StoppingSince = s.Since });
+            case MarketChange.OrderEnded e:
+                _gone[e.Order] = now;
+                return _orders.Remove(e.Order);
+            case MarketChange.NodeRegistered r:
+                if (_nodes.TryGetValue(r.NodeId, out var known))
+                    return Set(known with { TenantId = r.TenantId, Name = r.Name, HoldsKey = true });
+                _gone.Remove(r.NodeId);
+                _nodes[r.NodeId] = new BoardNode(r.NodeId, r.TenantId, r.Name, string.Empty, true, null, []);
+                return true;
+            case MarketChange.NodeState s:
+                return _nodes.TryGetValue(s.NodeId, out var n) && Set(n with { State = s.State });
+            case MarketChange.NodeKey k:
+                return _nodes.TryGetValue(k.NodeId, out var keyed) && Set(keyed with { HoldsKey = k.Holds });
+            case MarketChange.Deleted d:
+                var gone = false;
+                if (d.Order is { } order) { _gone[order] = now; gone |= _orders.Remove(order); }
+                if (d.NodeId is { } node) { _gone[node] = now; gone |= _nodes.Remove(node); }
+                return gone;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>A node's readings: when it was last heard and its devices. A node not supervised is no node of the market's.</summary>
+    public bool Apply(ReadingSignal.Reading reading)
+    {
+        if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
+        if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
+        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone() };
+        return true;
+    }
+
+    /// <summary>The board to decide on: every live order, oldest first, and every node.</summary>
+    public Board Snapshot(TelemetryPulse pulse) =>
+        new(_orders.Values.OrderBy(o => o.QueuedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _nodes.Values.ToList(), pulse);
+
+    private bool Change(string order, Func<BoardOrder, BoardOrder> change)
+    {
+        if (!_orders.TryGetValue(order, out var o)) return false;
+        var changed = change(o);
+        if (changed == o) return false;
+        _orders[order] = changed;
+        return true;
+    }
+
+    private bool Set(BoardNode node)
+    {
+        if (_nodes.TryGetValue(node.NodeId, out var was) && was == node) return false;
+        _nodes[node.NodeId] = node;
+        return true;
+    }
+}

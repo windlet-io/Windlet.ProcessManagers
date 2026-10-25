@@ -35,7 +35,7 @@ public sealed class KurrentMarketEvents(KurrentDBClient store) : IMarketEvents
             if (message is StreamMessage.SubscriptionConfirmation)
                 yield return new MarketSignal.Live();
             else if (message is StreamMessage.Event(var resolved))
-                yield return new MarketSignal.Event(resolved.Event.EventType, resolved.Event.EventStreamId);
+                yield return new MarketSignal.Event(resolved.Event.EventType, resolved.Event.EventStreamId, resolved.Event.Data.ToArray(), resolved.Event.Metadata.ToArray());
         }
     }
 }

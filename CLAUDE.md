@@ -15,7 +15,8 @@ run it is [`README.md`](README.md). In short:
   then the review, `/windlet-review`, every finding fixed on `main` with a test or set aside with its reason. The gates
   run again on the head that is pushed.
 - A process manager owns WHEN and its only output is commands, sent through Windlet.Api with the platform's credential;
-  it reads only Windlet.Api's queries. No Evento, no RabbitMQ, no Elasticsearch, no KurrentDB unless it subscribes. Its
+  it reads Windlet.Api's queries only to align, and is driven by a live KurrentDB subscription and its own queue on the
+  readings exchange, never by polling. No Evento, no Elasticsearch, no store or queue written to. Its
   decisions are pure classes tested with the clock passed in; the API client is tested against a fake wire. It refuses to
   start without its settings and ships dark (`DispatchEnabled` off).
 - A new command it sends is first the component's (schema, handler, test) and Windlet.Api's (schema with

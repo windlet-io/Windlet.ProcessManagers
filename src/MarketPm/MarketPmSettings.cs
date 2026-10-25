@@ -2,8 +2,8 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// market-pm's settings, the <c>ProcessManager</c> section (from the environment as <c>ProcessManager__BaasApiKey</c> and so
-/// on): where the platform API is and its credential, the event store it subscribes to, the bounds the market keeps, and the
-/// switch that lets it send.
+/// on): where the platform API is and its credential, the event store and the broker it listens to, the bounds the market
+/// keeps, and the switch that lets it send.
 /// </summary>
 public sealed class MarketPmSettings
 {
@@ -19,23 +19,29 @@ public sealed class MarketPmSettings
     /// </summary>
     public string EventStoreLink { get; set; } = string.Empty;
     /// <summary>
-    /// How long after a look ends it looks again when no event woke it: what time decides (a silence, a deadline, a stop's
-    /// grace) is decided on it.
+    /// The RabbitMQ connection string, for market-pm's own live queue on the readings exchange only: the flat <c>BUS_LINK</c>
+    /// every Windlet component is given, from the environment (the testbed's local broker in the Development settings).
     /// </summary>
-    public int TickSeconds { get; set; } = 2;
-    /// <summary>How long after one of the market's events it looks: the event reaches the board, the read model, a moment later.</summary>
-    public int SettleMilliseconds { get; set; } = 500;
+    public string BusLink { get; set; } = string.Empty;
+    /// <summary>Windlet.Api's fan-out exchange of the nodes' readings and the edge's pulse.</summary>
+    public string ReadingsExchange { get; set; } = "windlet-readings";
+    /// <summary>How long after its subscription is confirmed it reads the board: what happened just before reaches the board, the read model, a moment late.</summary>
+    public int AlignSettleSeconds { get; set; } = 2;
+    /// <summary>How long after the alignment it reads the board once more, for what the first read was too early to show; that read only adds.</summary>
+    public int AlignAgainSeconds { get; set; } = 15;
     /// <summary>How long a node may go unheard before it is lost; how recent its readings must be to bring it up.</summary>
     public int NodeSilenceSeconds { get; set; } = 90;
     /// <summary>How long a node has to confirm a stop before the market ends the job itself.</summary>
     public int StopGraceSeconds { get; set; } = 30;
     /// <summary>How long an order that names no DeadlineSeconds waits for a node before it fails.</summary>
     public int QueueWaitSeconds { get; set; } = 900;
-    /// <summary>How old the telemetry's pulse may be and still say the readings are current.</summary>
+    /// <summary>How old the edge's pulse may be and still say the readings reach market-pm.</summary>
     public int PulseFreshSeconds { get; set; } = 30;
-    /// <summary>How long a command sent is not sent again, and a device placed on stays held, while the board does not show it yet.</summary>
+    /// <summary>How long a command sent is not sent again, and a device placed on stays held, while its event has not arrived.</summary>
     public int ResendSeconds { get; set; } = 30;
-    /// <summary>Off: it reads and decides, logs what it would send, and sends nothing. On only at cut-over.</summary>
+    /// <summary>How long a command the API did not take waits before it is sent again.</summary>
+    public int RetrySeconds { get; set; } = 5;
+    /// <summary>Off: it decides, logs what it would send, and sends nothing. On only at cut-over.</summary>
     public bool DispatchEnabled { get; set; } = false;
 
     public MarketRules Rules => new(
@@ -50,11 +56,14 @@ public sealed class MarketPmSettings
         if (string.IsNullOrWhiteSpace(BaasApiKey)) problems.Add("ProcessManager:BaasApiKey is not set");
         if (string.IsNullOrWhiteSpace(PlatformTenantId)) problems.Add("ProcessManager:PlatformTenantId is empty");
         if (string.IsNullOrWhiteSpace(EventStoreLink)) problems.Add("EVENTSTORE_LINK is not set");
-        if (SettleMilliseconds < 0) problems.Add("ProcessManager:SettleMilliseconds must not be negative");
+        if (string.IsNullOrWhiteSpace(BusLink)) problems.Add("BUS_LINK is not set");
+        if (string.IsNullOrWhiteSpace(ReadingsExchange)) problems.Add("ProcessManager:ReadingsExchange is empty");
+        if (AlignSettleSeconds < 0) problems.Add("ProcessManager:AlignSettleSeconds must not be negative");
         foreach (var (name, value) in new[]
                  {
-                     ("TickSeconds", TickSeconds), ("NodeSilenceSeconds", NodeSilenceSeconds), ("StopGraceSeconds", StopGraceSeconds),
-                     ("QueueWaitSeconds", QueueWaitSeconds), ("PulseFreshSeconds", PulseFreshSeconds), ("ResendSeconds", ResendSeconds)
+                     ("AlignAgainSeconds", AlignAgainSeconds), ("NodeSilenceSeconds", NodeSilenceSeconds), ("StopGraceSeconds", StopGraceSeconds),
+                     ("QueueWaitSeconds", QueueWaitSeconds), ("PulseFreshSeconds", PulseFreshSeconds), ("ResendSeconds", ResendSeconds),
+                     ("RetrySeconds", RetrySeconds)
                  })
             if (value < 1) problems.Add($"ProcessManager:{name} must be at least 1");
         return problems;

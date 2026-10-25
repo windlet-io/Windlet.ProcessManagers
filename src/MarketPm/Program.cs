@@ -20,6 +20,7 @@ internal static class Program
             .Build();
         var settings = configuration.GetSection("ProcessManager").Get<MarketPmSettings>() ?? new MarketPmSettings();
         settings.EventStoreLink = configuration["EVENTSTORE_LINK"] ?? settings.EventStoreLink;
+        settings.BusLink = configuration["BUS_LINK"] ?? settings.BusLink;
         if (settings.Problems() is { Count: > 0 } problems)
             throw new InvalidOperationException("market-pm cannot start: " + string.Join("; ", problems) + ".");
         KurrentDBClient store;
@@ -32,6 +33,8 @@ internal static class Program
             // Never the exception's text: it may quote the connection string, credentials included.
             throw new InvalidOperationException("market-pm cannot start: EVENTSTORE_LINK is not a KurrentDB connection string.");
         }
+        if (!Uri.TryCreate(settings.BusLink, UriKind.Absolute, out var bus) || bus.Scheme is not ("amqp" or "amqps"))
+            throw new InvalidOperationException("market-pm cannot start: BUS_LINK is not an amqp:// or amqps:// URL.");
 
         var builder = Host.CreateApplicationBuilder(args);
         builder.Logging.ClearProviders();
@@ -56,6 +59,7 @@ internal static class Program
         builder.Services.AddSingleton<PlatformApiClient>();
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton<IMarketEvents, KurrentMarketEvents>();
+        builder.Services.AddSingleton<IReadings, RabbitMqReadings>();
         builder.Services.AddHostedService<MarketPmService>();
 
         using var host = builder.Build();

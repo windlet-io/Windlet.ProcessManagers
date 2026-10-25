@@ -8,7 +8,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// <summary>
 /// The platform API, with the platform's credential (<c>X-Api-Key</c>): get-market-board on the platform's tenant, and the
 /// market's commands on each account's route, naming market-pm as who each is for (<c>X-On-Behalf-Of: system:market-pm</c>).
-/// A read that fails is null, never an empty market; a send that fails is false, logged, and tried again on a later tick.
+/// A read that fails is null, never an empty market; a send that fails is false, logged, and tried again once the retry window passes.
 /// </summary>
 public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, MarketPmSettings settings, TimeProvider clock, ILogger<PlatformApiClient> logger)
 {

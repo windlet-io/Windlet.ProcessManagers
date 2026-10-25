@@ -1,0 +1,240 @@
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Windlet.ProcessManagers.MarketPm;
+using static Tests.Boards;
+using static Tests.MarketEventsTests;
+
+namespace Tests;
+
+/// <summary>
+/// The whole loop on a fake clock, its subscriptions raised by the test: the board is read once when the subscription is
+/// confirmed and once more a little later, and never again until a subscription is confirmed again; from then on the market's
+/// events and the nodes' readings are what it decides on, and the clock alone only where a bound passes. A node's silence
+/// counts only while the edge's pulse is fresh and market-pm's readings queue is live.
+/// </summary>
+public class MarketPmServiceTests
+{
+    private static readonly TimeSpan Step = TimeSpan.FromSeconds(1);
+
+    private FakeTimeProvider _clock = null!;
+    private FakeWire _wire = null!;
+    private MarketPmSettings _settings = null!;
+    private FakeEvents _events = null!;
+    private FakeReadings _readings = null!;
+    private Logs<MarketPmService> _logs = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _clock = new FakeTimeProvider(Now);
+        _wire = new FakeWire { Board = BoardJson() };
+        _settings = new MarketPmSettings { BaasApiUrl = "https://api.windlet.test/", BaasApiKey = "pm-key", DispatchEnabled = true, AlignSettleSeconds = 0 };
+        _events = new FakeEvents();
+        _readings = new FakeReadings();
+        _logs = new Logs<MarketPmService>();
+    }
+
+    [TearDown]
+    public void TearDown() => _wire.Dispose();
+
+    [Test]
+    public async Task On_the_confirmed_subscription_it_reads_the_board_once_and_places_what_is_queued_once()
+    {
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Commands.Count == 1), Is.True);
+        Assert.That(_wire.Commands.Single().Schema, Is.EqualTo("place-job"));
+
+        _readings.Raise(new ReadingSignal.Live());
+        _readings.Raise(new ReadingSignal.Reading("n-1", new JsonArray(Device()), Now));
+        await Task.Delay(200);
+        Assert.That((_wire.Reads, _wire.Commands.Count), Is.EqualTo((1, 1)), "a reading decides again, and the placement is held until its event");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task Dark_it_logs_what_it_would_send_and_sends_nothing()
+    {
+        _settings.DispatchEnabled = false;
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _logs.Lines.Any(l => l.StartsWith("market-pm (dark) would send place-job"))), Is.True);
+        Assert.That(_wire.Commands, Is.Empty);
+        Assert.That(_logs.Lines.First(), Does.Contain("dispatch off (dark)"));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task An_order_queued_after_the_alignment_is_placed_on_its_event_with_no_read_of_the_board()
+    {
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _logs.Lines.Any(l => l.StartsWith("market-pm: aligned"))), Is.True);
+
+        _events.Raise(Queuing());
+        Assert.That(await Eventually(() => _wire.Commands.Count == 1), Is.True);
+        Assert.That((_wire.Commands.Single().Schema, _wire.Reads), Is.EqualTo(("place-job", 1)));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task What_happens_between_the_confirmation_and_the_read_is_folded_onto_the_board()
+    {
+        _settings.AlignSettleSeconds = 2;
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        _events.Raise(Queuing());
+        Assert.That(await Run(TimeSpan.FromSeconds(10), () => _wire.Commands.Count == 1), Is.True);
+        Assert.That(_wire.Commands.Single().Time, Is.GreaterThanOrEqualTo(Now.AddSeconds(2)), "decided once aligned, not before");
+        Assert.That(_wire.Reads, Is.EqualTo(1));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task The_second_read_adds_what_the_first_was_too_early_to_show_and_then_the_board_is_not_read_again()
+    {
+        _wire.NextBoards.Enqueue(BoardJson(order: false));
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Run(TimeSpan.FromSeconds(30), () => _wire.Commands.Count == 1), Is.True);
+        Assert.That(_wire.Commands.Single().Time, Is.GreaterThanOrEqualTo(Now.AddSeconds(15)));
+
+        await Run(TimeSpan.FromMinutes(2), () => false);
+        Assert.That(_wire.Reads, Is.EqualTo(2), "no polling");
+        Assert.That(service.Aligns, Is.EqualTo(2));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_send_the_api_did_not_take_is_tried_again_once_the_retry_window_passes()
+    {
+        _wire.CommandStatus = System.Net.HttpStatusCode.ServiceUnavailable;
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => service.FailedSends == 1), Is.True);
+
+        _wire.CommandStatus = System.Net.HttpStatusCode.Created;
+        Assert.That(await Run(TimeSpan.FromSeconds(10), () => _wire.Commands.Count == 2), Is.True);
+        Assert.That(_wire.Commands[1].Time, Is.GreaterThanOrEqualTo(Now.AddSeconds(5)));
+        await Run(TimeSpan.FromSeconds(20), () => false);
+        Assert.That(_wire.Commands, Has.Count.EqualTo(2), "taken: held while its event has not arrived");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_silent_node_is_lost_once_the_readings_have_been_trusted_for_the_whole_bound()
+    {
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        _readings.Raise(new ReadingSignal.Live());
+        Assert.That(await Run(TimeSpan.FromSeconds(120), Lost, PulseEvery10s), Is.True);
+        Assert.That(LostAt(), Is.InRange(Now.AddSeconds(90), Now.AddSeconds(100)));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_pulse_that_stops_breaks_the_trust_when_it_goes_stale_so_no_node_is_lost_for_the_edges_outage()
+    {
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        _readings.Raise(new ReadingSignal.Live());
+        // Pulses until 08:00:20, none until 08:01:40; the node last heard at 08:00:40, within the pulse's freshness.
+        Assert.That(await Run(TimeSpan.FromSeconds(260), Lost, t =>
+        {
+            if (t == TimeSpan.FromSeconds(40)) _readings.Raise(new ReadingSignal.Reading("n-1", new JsonArray(Device()), Now + t));
+            if (t <= TimeSpan.FromSeconds(20) || t >= TimeSpan.FromSeconds(100)) PulseEvery10s(t);
+        }), Is.True);
+        Assert.That(LostAt(), Is.InRange(Now.AddSeconds(190), Now.AddSeconds(200)), "trusted again from 08:01:40, not lost at 08:02:10");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_readings_queue_that_drops_breaks_the_trust_until_it_is_live_again()
+    {
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        _readings.Raise(new ReadingSignal.Live());
+        Assert.That(await Run(TimeSpan.FromSeconds(200), Lost, t =>
+        {
+            if (t == TimeSpan.FromSeconds(60)) _readings.Drop();
+            if (t == TimeSpan.FromSeconds(70)) _readings.Raise(new ReadingSignal.Live());
+            PulseEvery10s(t);
+        }), Is.True);
+        Assert.That(LostAt(), Is.InRange(Now.AddSeconds(160), Now.AddSeconds(170)), "trusted again from 08:01:10");
+        Assert.That(_readings.Subscriptions, Is.EqualTo(2));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_dropped_subscription_decides_nothing_until_it_is_made_again_and_the_board_read_on_its_confirmation()
+    {
+        _events = new FakeEvents { DropFirst = true };
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        Assert.That(await Eventually(() => _events.Subscriptions == 2), Is.True, "subscribed again after the drop");
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Reads == 1), Is.True);
+
+        _events.Drop();
+        Assert.That(await Eventually(() => _events.Subscriptions == 3), Is.True);
+        _wire.Board = BoardJson();
+        _readings.Raise(new ReadingSignal.Live());
+        await Task.Delay(200);
+        Assert.That(_wire.Commands, Is.Empty, "not aligned since the drop: what it holds may have missed what happened");
+
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Commands.Count == 1), Is.True, "the order queued while it was not subscribed, read off the board");
+        Assert.That(_wire.Reads, Is.EqualTo(2));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    private async Task<MarketPmService> StartAsync()
+    {
+        var api = new PlatformApiClient(new Factory(_wire), _settings, _clock, NullLogger<PlatformApiClient>.Instance);
+        var service = new MarketPmService(api, _events, _readings, _settings, _clock, _logs) { Resubscribe = TimeSpan.FromMilliseconds(10) };
+        await service.StartAsync(CancellationToken.None);
+        return service;
+    }
+
+    private static MarketSignal.Event Queuing() => Event("JobQueuedV1", "WindletMarket-Ordering-o-1", new JsonObject
+    {
+        ["TenantId"] = "buyer", ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda", ["QueuedAt"] = "2026-10-24T07:59:50Z"
+    }, Meta("o-1"));
+
+    private void PulseEvery10s(TimeSpan t)
+    {
+        if (t.Ticks % TimeSpan.FromSeconds(10).Ticks == 0) _readings.Raise(new ReadingSignal.Pulse(Now + t));
+    }
+
+    private bool Lost() => _wire.Commands.Any(c => c.Schema == "mark-node-lost");
+
+    private DateTime LostAt() => _wire.Commands.First(c => c.Schema == "mark-node-lost").Time;
+
+    /// <summary>
+    /// The clock moved a step at a time up to the bound, the loop given a moment after each, until the condition holds; before
+    /// each step, what the test raises at that elapsed time.
+    /// </summary>
+    private async Task<bool> Run(TimeSpan upTo, Func<bool> until, Action<TimeSpan>? each = null)
+    {
+        for (var t = TimeSpan.Zero; t <= upTo; t += Step)
+        {
+            each?.Invoke(t);
+            await Task.Delay(10);
+            if (until()) return true;
+            _clock.Advance(Step);
+        }
+        return until();
+    }
+
+    private static async Task<bool> Eventually(Func<bool> condition)
+    {
+        for (var i = 0; i < 250 && !condition(); i++) await Task.Delay(20);
+        return condition();
+    }
+}

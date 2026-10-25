@@ -5,18 +5,27 @@ platform only through Windlet.Api's queries and acts only through its commands, 
 
 ## market-pm (`src/MarketPm`)
 
-The market's clock. On each look it reads `get-market-board` on the platform's tenant (every live order with its
-floors, every node with its state and latest readings, the telemetry's pulse), decides, and sends the market's
-platform-scope commands on each account's route, naming itself as who each is for (`X-On-Behalf-Of: system:market-pm`).
+The market's clock, driven by what happens: it does not poll. It decides on its own process state (`MarketState`), every
+live order with its floors and every node with its state, key and latest readings, and sends the market's platform-scope
+commands on each account's route, naming itself as who each is for (`X-On-Behalf-Of: system:market-pm`). Its inputs:
 
-It looks on start, `SettleMilliseconds` after one of the market's events, and otherwise once `TickSeconds` have passed
-since the last look ended, for what time decides (a silence, a deadline, a stop's grace). The events come on a LIVE KurrentDB subscription from the end of
-`$all`, filtered on the server to `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event
-type; `JobQueuedV1`, `JobFailedV1`, `JobStoppedV1`, `NodeFactReportedV1`, `NodeStateChangedV1`, `NodeRegisteredV1`,
-`NodeKeyReplacedV1` and `NodeKeyRevokedV1` wake it, everything else is ignored). An event is only the signal of WHEN: every
-look reads the whole board, so what happened while it was down or not subscribed is read on the first look after, and
-each confirmed subscription (on start, after a drop) makes one. Events that arrive together, or during a look or its
-settle wait, make one more look, `SettleMilliseconds` after the look before it ends; never two at once.
+- **The market's events**, on a LIVE KurrentDB subscription from the end of `$all`, filtered on the server to
+  `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event type, each read into what it
+  changes: `JobQueuedV1`, `JobPlacedV1`, `JobStoppingV1`, `JobFailedV1`, `JobStoppedV1`, the `NodeFactReportedV1` facts
+  `JobStarted`, `JobFinished`, `JobFailed` and `JobStopped`, `NodeRegisteredV1`, `NodeStateChangedV1`, `NodeKeyReplacedV1`,
+  `NodeKeyRevokedV1`, and a deleted stream; everything else is ignored).
+- **The nodes' readings and the edge's pulse**, on a queue of its own on Windlet.Api's `windlet-readings` fan-out exchange
+  (`RabbitMqReadings`: server-named, exclusive, deleted with the connection). A reading is when a node was last heard and
+  its devices; the pulse (`EdgePulse`, every `EdgePulseSeconds` of Windlet.Api's) says the edge is up and takes readings.
+- **The clock**, only where a bound passes with nothing in between (`MarketTimes`: a silence, a queued order's wait, a
+  job's deadline, a stop's grace), and when a command held lapses.
+
+`get-market-board` on the platform's tenant is read only to align: `AlignSettleSeconds` after the subscription is confirmed
+(on start, and after a drop, so what happened while it was not subscribed is on the board), with every event and reading
+that arrived since the confirmation folded onto it, and once more `AlignAgainSeconds` later for what the first read was
+too early to show (that read only adds). Every fold is a set, so an event the board already showed changes nothing, and
+what ended stays gone though a late board still shows it. Until it is aligned after a confirmation it decides nothing.
+After every input it decides; between inputs it sleeps until the first moment the clock alone could change a decision.
 
 | Decision | Command |
 | --- | --- |
@@ -31,22 +40,24 @@ settle wait, make one more look, `SettleMilliseconds` after the look before it e
 The decisions are one pure function (`MarketDecisions`), the board and the clock in, the commands out. Each command's id
 is made from what it is for, and the market guards each on its own stream, so a second read never makes a second
 placement or stop. A command sent is not sent again within `ResendSeconds`; a placement holds its device and its order
-until the board shows it (`DispatchLedger`), so no two orders land on one device while the read model catches up. A
-send that fails is logged and counted, and the next tick is the retry: there is no dead-letter path.
+until its event arrives (`DispatchLedger`), so no two orders land on one device. A send that fails is logged and counted,
+and tried again once `RetrySeconds` pass: there is no dead-letter path.
 
-A node's silence counts only while the telemetry is trusted (`TelemetryWatch`): an outage of Windlet.Telemetry or of
-the API (a board it could not read), a queue behind, or market-pm's own start, never loses a node that was talking.
+A node's silence counts only while the readings are trusted (`TelemetryWatch`): the edge's pulse within
+`PulseFreshSeconds` and market-pm's readings queue live, for the whole silence bound. An outage of the edge (its pulse
+goes stale), a dropped queue (a reading sent meanwhile is gone) or market-pm's own start never loses a node that was talking.
 
 ## Settings
 
 The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey` and so on): `BaasApiUrl`, `BaasApiKey`
 (the platform's credential, Windlet.Api's `PlatformApiKey`, never in a file), `PlatformTenantId` (`platform-001`),
-`TickSeconds` (2), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30), `QueueWaitSeconds` (900), `PulseFreshSeconds` (30),
-`ResendSeconds` (30), `SettleMilliseconds` (500: the event reaches the board, the read model, a moment after the store),
-`DispatchEnabled` (off: it decides and logs what it would send). The KurrentDB connection string is the flat
-`EVENTSTORE_LINK` every Windlet component is given, from the environment (the testbed's local KurrentDB in
-`appsettings.Development.json`, as every Windlet component has it). It refuses to start without the API, its
-credential and the event store. One replica runs it.
+`ReadingsExchange` (`windlet-readings`), `AlignSettleSeconds` (2: what happened just before the confirmation reaches the
+board, the read model, a moment late), `AlignAgainSeconds` (15), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30),
+`QueueWaitSeconds` (900), `PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `DispatchEnabled` (off: it
+decides and logs what it would send). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
+`BUS_LINK` every Windlet component is given, from the environment (the testbed's local ones in
+`appsettings.Development.json`, as every Windlet component has them). It refuses to start without the API, its
+credential, the event store and the broker. One replica runs it.
 
 ## Build and run
 
@@ -55,7 +66,9 @@ bash scripts/gate.sh
 dotnet run --project src/MarketPm
 ```
 
-`src/Tests` covers the decisions, the telemetry watch, the ledger and the board over made-up boards, the API client and
-the tick against a fake wire, and the loop against fake events (an event wakes a look, one it ignores does not, a dropped
-subscription is made again and its confirmation is a look). The whole loop is proven on the workspace testbed
+`src/Tests` covers the decisions, the due times, the trust, the ledger and the board over made-up boards, the events and
+readings read from the payloads the Market and Windlet.Api send, the state's folds, the API client against a fake wire,
+and the whole loop on a fake clock against fake subscriptions (the board read only on a confirmation and once after, an
+event decided on with no read, the retry, a node lost only after a whole bound of trusted readings, a stale pulse or a
+dropped queue breaking the trust, a dropped subscription deciding nothing until aligned again). The whole loop is proven on the workspace testbed
 (`Windlet.Api/TESTBED.md`).

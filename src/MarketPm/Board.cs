@@ -19,10 +19,13 @@ public sealed record BoardNode(string NodeId, string TenantId, string Name, stri
     public bool IsUp => State == Up;
 }
 
-/// <summary>The telemetry's pulse: when it last said it was running, and whether it had read every reading by then.</summary>
+/// <summary>
+/// Whether the readings reach market-pm: when the edge last pulsed on the readings exchange, and whether market-pm's queue on it
+/// is live (on get-market-board, the telemetry's own pulse and whether it had read every reading by then).
+/// </summary>
 public sealed record TelemetryPulse(DateTime? PulseAt, bool CaughtUp);
 
-/// <summary>What market-pm reads on every tick (Windlet.Api's get-market-board): every live order, oldest first, every node and the pulse.</summary>
+/// <summary>What market-pm reads when it aligns (Windlet.Api's get-market-board), and what it decides on: every live order, oldest first, every node and the pulse.</summary>
 public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<BoardNode> Nodes, TelemetryPulse Telemetry)
 {
     /// <summary>The board, or null with the reason when the answer is not one: nothing is decided on half a board.</summary>

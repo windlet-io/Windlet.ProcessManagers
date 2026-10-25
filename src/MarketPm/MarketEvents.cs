@@ -1,43 +1,175 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
 namespace Windlet.ProcessManagers.MarketPm;
 
+/// <summary>What one of the market's events changes of what market-pm supervises.</summary>
+public abstract record MarketChange
+{
+    public sealed record OrderQueued(BoardOrder Order) : MarketChange;
+    public sealed record OrderPlaced(string Order, string NodeId, string Device) : MarketChange;
+    public sealed record OrderStarted(string Order, DateTime At) : MarketChange;
+    public sealed record OrderStopping(string Order, DateTime Since) : MarketChange;
+    public sealed record OrderEnded(string Order) : MarketChange;
+    public sealed record NodeRegistered(string NodeId, string TenantId, string Name) : MarketChange;
+    public sealed record NodeState(string NodeId, string State) : MarketChange;
+    public sealed record NodeKey(string NodeId, bool Holds) : MarketChange;
+    /// <summary>A stream deleted (an account cleaned up): its order or node is gone.</summary>
+    public sealed record Deleted(string? Order, string? NodeId) : MarketChange;
+}
+
 /// <summary>
-/// The market's events market-pm reacts to: a handler table keyed by event type, everything else ignored. An event is only the
-/// signal of WHEN to look again; what is decided is read off the board, never off the event.
+/// The market's events market-pm folds, a handler table keyed by event type; everything else is ignored. Each is read as
+/// Windlet.Synchroniser reads it: the order or node is the metadata's <c>$correlationId</c> (else the stream's key), the account
+/// its <c>tenant-id</c>, a time the event's own (else its <c>$applies</c>).
 /// </summary>
 public static class MarketEvents
 {
-    /// <summary>The Market's streams (WindletMarket-Ordering-&lt;order&gt;, WindletMarket-Hosting-&lt;node&gt;), the filter on the server.</summary>
+    /// <summary>The Market's streams, the filter on the server.</summary>
     public const string StreamPrefix = "WindletMarket-";
+    public const string OrderingPrefix = "WindletMarket-Ordering-";
+    public const string HostingPrefix = "WindletMarket-Hosting-";
+    /// <summary>The facts a node reports that end its order (best-peer's), as the Synchroniser ends it on them.</summary>
+    private static readonly HashSet<string> EndingFacts = new(StringComparer.Ordinal) { "JobFinished", "JobFailed", "JobStopped" };
 
-    private static readonly Dictionary<string, string> Handlers = new(StringComparer.Ordinal)
+    private delegate MarketChange? Handler(string id, string? tenant, JsonElement data, DateTime applies);
+
+    private static readonly Dictionary<string, Handler> Handlers = new(StringComparer.Ordinal)
     {
-        ["JobQueuedV1"] = "an order to place",
-        ["JobFailedV1"] = "an order ended: its device is free",
-        ["JobStoppedV1"] = "an order ended: its device is free",
-        ["NodeFactReportedV1"] = "a node's fact: it may end an order",
-        ["NodeStateChangedV1"] = "a node up or lost",
-        ["NodeRegisteredV1"] = "a node that holds a key",
-        ["NodeKeyReplacedV1"] = "a node that holds a key",
-        ["NodeKeyRevokedV1"] = "a node that no longer holds a key"
+        ["JobQueuedV1"] = (id, tenant, d, applies) => new MarketChange.OrderQueued(new BoardOrder(
+            id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
+            Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null)),
+        ["JobPlacedV1"] = (id, _, d, _) => Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device) : null,
+        ["JobStoppingV1"] = (id, _, d, applies) => new MarketChange.OrderStopping(id, At(d, "AskedAt", applies)),
+        ["JobFailedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id),
+        ["JobStoppedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id),
+        ["NodeFactReportedV1"] = (id, _, d, applies) => Text(d, "FactType") switch
+        {
+            "JobStarted" => new MarketChange.OrderStarted(id, At(d, "ReportedAt", applies)),
+            { } fact when EndingFacts.Contains(fact) => new MarketChange.OrderEnded(id),
+            _ => null
+        },
+        ["NodeRegisteredV1"] = (id, tenant, d, _) => Text(d, "Name") is { } name
+            ? new MarketChange.NodeRegistered(id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, name)
+            : null,
+        ["NodeStateChangedV1"] = (id, _, d, _) => Text(d, "State") is { } state ? new MarketChange.NodeState(id, state) : null,
+        ["NodeKeyReplacedV1"] = (id, _, _, _) => new MarketChange.NodeKey(id, true),
+        ["NodeKeyRevokedV1"] = (id, _, _, _) => new MarketChange.NodeKey(id, false)
     };
 
-    /// <summary>Why an event of this type makes market-pm look again, or null for one it ignores.</summary>
-    public static string? Why(string eventType) => Handlers.GetValueOrDefault(eventType);
+    /// <summary>What an event changes, or null for one market-pm ignores or cannot read.</summary>
+    public static MarketChange? Read(string eventType, string stream, ReadOnlySpan<byte> data, ReadOnlySpan<byte> metadata)
+    {
+        if (eventType == "$streamDeleted")
+            return stream.StartsWith(OrderingPrefix, StringComparison.Ordinal) ? new MarketChange.Deleted(stream[OrderingPrefix.Length..], null)
+                : stream.StartsWith(HostingPrefix, StringComparison.Ordinal) ? new MarketChange.Deleted(null, stream[HostingPrefix.Length..])
+                : null;
+        if (!Handlers.TryGetValue(eventType, out var handler)) return null;
+        try
+        {
+            using var meta = metadata.IsEmpty ? null : JsonDocument.Parse(metadata.ToArray());
+            using var body = JsonDocument.Parse(data.ToArray());
+            var m = meta?.RootElement ?? default;
+            var id = Text(m, "$correlationId") ?? Key(stream);
+            if (id is null || body.RootElement.ValueKind != JsonValueKind.Object) return null;
+            var applies = Date(m, "$applies") ?? DateTime.UtcNow;
+            return handler(id, Lower(Text(m, "tenant-id")), body.RootElement, applies);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Key(string stream) =>
+        stream.StartsWith(OrderingPrefix, StringComparison.Ordinal) ? stream[OrderingPrefix.Length..]
+        : stream.StartsWith(HostingPrefix, StringComparison.Ordinal) ? stream[HostingPrefix.Length..]
+        : null;
+
+    private static string? Lower(string? value) => value?.Trim().ToLowerInvariant();
+
+    private static string? Text(JsonElement o, string name) =>
+        o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
+
+    private static int? Int(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+
+    private static long? Long(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var l) ? l : null;
+
+    private static DateTime? Date(JsonElement o, string name) =>
+        Text(o, name) is { } s && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at)
+            ? at
+            : null;
+
+    /// <summary>The event's own time when it names one, else when it applied.</summary>
+    private static DateTime At(JsonElement o, string name, DateTime applies) => Date(o, name) is { } at && at > DateTime.UnixEpoch ? at : applies;
 }
 
-/// <summary>What the live subscription delivers: <see cref="Live"/> once it is confirmed, then each event's type and stream.</summary>
+/// <summary>What the live subscription delivers: <see cref="Live"/> once it is confirmed, then each event as stored.</summary>
 public abstract record MarketSignal
 {
     public sealed record Live : MarketSignal;
 
-    public sealed record Event(string Type, string Stream) : MarketSignal;
+    public sealed record Event(string Type, string Stream, byte[] Data, byte[] Metadata) : MarketSignal;
 }
 
 /// <summary>
 /// A live subscription to the market's streams, from their end, with no checkpoint: what happened while it was not subscribed
-/// is read off the board by the tick that follows. It ends, or throws, when the store drops it.
+/// is read off the board by the alignment that follows its confirmation. It ends, or throws, when the store drops it.
 /// </summary>
 public interface IMarketEvents
 {
     IAsyncEnumerable<MarketSignal> SubscribeAsync(CancellationToken ct);
+}
+
+/// <summary>What the readings exchange delivers: <see cref="Live"/> once market-pm's queue is bound, then readings and the edge's pulses.</summary>
+public abstract record ReadingSignal
+{
+    public sealed record Live : ReadingSignal;
+
+    /// <summary>A node's readings as the edge took them: its devices verbatim, and when.</summary>
+    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt) : ReadingSignal;
+
+    /// <summary>The edge is up and takes readings.</summary>
+    public sealed record Pulse(DateTime At) : ReadingSignal;
+
+    public const string ReadingsType = "NodeReadings";
+    public const string PulseType = "EdgePulse";
+
+    /// <summary>
+    /// A message of the readings exchange (Windlet.Api's <c>RabbitMqReadingsBus</c>), by its type: a reading
+    /// <c>{ nodeId, devices, receivedAt, ... }</c> or the edge's pulse <c>{ pulseAt }</c>; null for anything else.
+    /// </summary>
+    public static ReadingSignal? Read(string? type, ReadOnlySpan<byte> body)
+    {
+        try
+        {
+            if (JsonNode.Parse(body.ToArray()) is not JsonObject o) return null;
+            if (type == PulseType)
+                return Time(o, "pulseAt") is { } at ? new Pulse(at) : null;
+            if (type is null or ReadingsType)
+                return Board.Text(o, "nodeId") is { } node && o["devices"] is JsonArray devices && Time(o, "receivedAt") is { } received
+                    ? new Reading(node, (JsonArray)devices.DeepClone(), received)
+                    : null;
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static DateTime? Time(JsonObject o, string name) =>
+        Board.Text(o, name) is { } s && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at)
+            ? at
+            : null;
+}
+
+/// <summary>
+/// A live queue of market-pm's own on the readings exchange (fan-out), deleted when it disconnects: a reading sent while it
+/// was not there is gone, and the node's next one says the same. It ends, or throws, when the broker drops it.
+/// </summary>
+public interface IReadings
+{
+    IAsyncEnumerable<ReadingSignal> SubscribeAsync(CancellationToken ct);
 }

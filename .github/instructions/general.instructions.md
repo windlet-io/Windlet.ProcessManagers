@@ -12,23 +12,29 @@ repository's own that it holds every change to, and what its reviewer reads with
   each command on the API's allow-list and `x-scope: platform`, naming who it is for (`X-On-Behalf-Of`; a step nobody
   started names the process manager, `system:<name>`). Never a queue, a store or an index directly.
 - Reads only through Windlet.Api's queries. A read that fails decides nothing: never an empty market.
-- It MAY hold a LIVE KurrentDB subscription (from the end, filtered on the server to the streams it reacts to, no
-  checkpoint) behind an abstraction it owns (`IMarketEvents`), with a handler table keyed by event type: the event says
-  WHEN to look, never what is so. Every look reads the board, each confirmed subscription makes one, and the tick makes
-  one once `TickSeconds` have passed since the last one ended, so nothing that happened while it was down or not subscribed is lost.
-- Every command's id is made from what it is for, and the component guards it on its own stream, so a second read never
-  makes a second placement or stop. A send that fails is logged and counted; the next tick is the retry. There is no
-  dead-letter path. What was sent is not sent again within the resend window, and what it holds in flight (a device
-  placed on) is held until the board shows it.
-- A decision on silence counts only while what reports the silence is current: market-pm loses no node unless the
-  telemetry's pulse has been fresh and caught up for the whole silence bound.
-- Decisions live in pure classes, the clock passed in (`MarketDecisions`, `TelemetryWatch`, `DispatchLedger`); the
-  loop only moves bytes between the API, the subscription and them.
+- Driven by what happens, never by polling. It MAY hold a LIVE KurrentDB subscription (from the end, filtered on the
+  server to the streams it reacts to, no checkpoint) behind an abstraction it owns (`IMarketEvents`), with a handler table
+  keyed by event type, and MAY consume Windlet.Api's readings exchange on a queue of its own deleted with its connection
+  (`IReadings`): readings and the edge's pulse are transient, never on a stream. Its process state is folded from them.
+- It reads the board only to align: once each subscription is confirmed (on start, after a drop), with what arrived since
+  the confirmation folded onto it, and once more a little later, adding only. Until aligned after a confirmation it decides
+  nothing, so nothing that happened while it was down or not subscribed is lost. Every fold is a set, never a toggle.
+- The clock wakes it only where a bound passes with nothing in between (`MarketTimes`), or a command held lapses.
+- Every command's id is made from what it is for, and the component guards it on its own stream, so a second send never
+  makes a second placement or stop. A send that fails is logged and counted, and tried again once the retry window
+  passes. There is no dead-letter path. What was sent is not sent again within the resend window, and what it holds in
+  flight (a device placed on) is held until its event arrives.
+- A decision on silence counts only while what reports the silence is current: market-pm loses no node unless the edge's
+  pulse has been fresh and its readings queue live for the whole silence bound.
+- Decisions live in pure classes, the clock passed in (`MarketDecisions`, `MarketState`, `MarketTimes`, `TelemetryWatch`,
+  `DispatchLedger`); the loop only moves bytes between the API, the subscriptions and them.
 - Its own host: a generic host with no web server, on the runtime image, one resident `BackgroundService` per process
-  manager, one replica. Its packages are hosting, HTTP resilience and the KurrentDB client for the subscription. It
+  manager, one replica. Its packages are hosting, HTTP resilience, the KurrentDB client for the subscription and the
+  RabbitMQ client for the readings. It
   refuses to start without its settings, and it ships dark (`DispatchEnabled` off) until cut over.
-- No secret in any file of the repository: the platform's credential and `EVENTSTORE_LINK` come from the environment;
-  the one link in a file is the testbed's local KurrentDB in the Development settings, as in every Windlet component.
+- No secret in any file of the repository: the platform's credential, `EVENTSTORE_LINK` and `BUS_LINK` come from the
+  environment; the only links in a file are the testbed's local KurrentDB and broker in the Development settings, as in
+  every Windlet component.
 
 ## Build
 

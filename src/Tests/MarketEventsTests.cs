@@ -1,0 +1,122 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Windlet.ProcessManagers.MarketPm;
+using static Tests.Boards;
+
+namespace Tests;
+
+/// <summary>
+/// The market's events as Windlet.Market stores them, read into what they change: the order or node from <c>$correlationId</c>
+/// (else the stream's key), the account from <c>tenant-id</c>, a time the event's own (else <c>$applies</c>); a deleted stream
+/// is its order or node gone; anything else, or anything unreadable, is nothing. Then the readings exchange's two messages.
+/// </summary>
+public class MarketEventsTests
+{
+    private const string Order = "WindletMarket-Ordering-o-1";
+    private const string Hosting = "WindletMarket-Hosting-n-1";
+
+    [Test]
+    public void A_job_queued_is_the_order_with_its_floors_and_its_account()
+    {
+        var change = Read("JobQueuedV1", Order, new JsonObject
+        {
+            ["TenantId"] = "Buyer", ["Size"] = "medium", ["Image"] = "x/y:1", ["DeadlineSeconds"] = 600, ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda",
+            ["ComputeVersion"] = "12.4", ["PricePerSecond"] = 0.001, ["Currency"] = "GBP", ["SenderId"] = "u-1", ["SenderKind"] = "user",
+            ["QueuedAt"] = "2026-10-24T07:59:50Z"
+        }, Meta("o-1", "BUYER"));
+        Assert.That(change, Is.EqualTo(new MarketChange.OrderQueued(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), 600, 8 * Gb, "cuda", "12.4", null, null, null, null))));
+    }
+
+    [Test]
+    public void The_orders_course_is_read_from_its_events_and_its_nodes_facts()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Read("JobPlacedV1", Order, new JsonObject { ["NodeId"] = "n-1", ["Node"] = "lab-a", ["NodeTenantId"] = "op", ["Device"] = "gpu-0", ["PlacedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")),
+                Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0")));
+            Assert.That(Read("NodeFactReportedV1", Order, Fact("JobStarted"), Meta("o-1")), Is.EqualTo(new MarketChange.OrderStarted("o-1", Now)));
+            Assert.That(Read("NodeFactReportedV1", Order, Fact("ImagePulling"), Meta("o-1")), Is.Null, "a fact that changes nothing supervised");
+            Assert.That(Read("JobStoppingV1", Order, new JsonObject { ["Reason"] = "asked", ["AskedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")),
+                Is.EqualTo(new MarketChange.OrderStopping("o-1", Now)));
+            foreach (var fact in new[] { "JobFinished", "JobFailed", "JobStopped" })
+                Assert.That(Read("NodeFactReportedV1", Order, Fact(fact), Meta("o-1")), Is.EqualTo(new MarketChange.OrderEnded("o-1")), fact);
+            foreach (var type in new[] { "JobFailedV1", "JobStoppedV1" })
+                Assert.That(Read(type, Order, new JsonObject { ["Reason"] = "r", ["EndedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")), Is.EqualTo(new MarketChange.OrderEnded("o-1")), type);
+        });
+    }
+
+    [Test]
+    public void A_nodes_registration_state_and_key_are_read_from_its_hosting_stream()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Read("NodeRegisteredV1", Hosting, new JsonObject { ["TenantId"] = "op", ["Name"] = "lab-a", ["KeyHash"] = "h", ["RegisteredAt"] = "2026-10-24T08:00:00Z" }, Meta("n-1", "op")),
+                Is.EqualTo(new MarketChange.NodeRegistered("n-1", "op", "lab-a")));
+            Assert.That(Read("NodeStateChangedV1", Hosting, new JsonObject { ["State"] = "up", ["ChangedAt"] = "2026-10-24T08:00:00Z" }, Meta("n-1")),
+                Is.EqualTo(new MarketChange.NodeState("n-1", "up")));
+            Assert.That(Read("NodeKeyReplacedV1", Hosting, new JsonObject { ["KeyHash"] = "h2", ["ReplacedAt"] = "2026-10-24T08:00:00Z" }, Meta("n-1")), Is.EqualTo(new MarketChange.NodeKey("n-1", true)));
+            Assert.That(Read("NodeKeyRevokedV1", Hosting, new JsonObject { ["RevokedAt"] = "2026-10-24T08:00:00Z" }, Meta("n-1")), Is.EqualTo(new MarketChange.NodeKey("n-1", false)));
+        });
+    }
+
+    [Test]
+    public void With_no_correlation_the_streams_key_names_it_and_with_no_time_of_its_own_it_is_when_it_applied()
+    {
+        var change = Read("NodeFactReportedV1", Order, new JsonObject { ["NodeId"] = "n-1", ["FactType"] = "JobStarted" }, new JsonObject { ["$applies"] = "2026-10-24T08:00:00Z" });
+        Assert.That(change, Is.EqualTo(new MarketChange.OrderStarted("o-1", Now)));
+    }
+
+    [Test]
+    public void A_deleted_stream_is_its_order_or_node_gone()
+    {
+        Assert.That(MarketEvents.Read("$streamDeleted", Order, [], []), Is.EqualTo(new MarketChange.Deleted("o-1", null)));
+        Assert.That(MarketEvents.Read("$streamDeleted", Hosting, [], []), Is.EqualTo(new MarketChange.Deleted(null, "n-1")));
+        Assert.That(MarketEvents.Read("$streamDeleted", "WindletMarket-Other-x", [], []), Is.Null);
+    }
+
+    [Test]
+    public void Any_other_event_and_one_it_cannot_read_change_nothing()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Read("NodeReadingsReportedV1", Hosting, new JsonObject(), Meta("n-1")), Is.Null);
+            Assert.That(Read("jobqueuedv1", Order, new JsonObject(), Meta("o-1")), Is.Null, "types are exact");
+            Assert.That(MarketEvents.Read("JobQueuedV1", Order, "not json"u8, []), Is.Null);
+            Assert.That(MarketEvents.Read("JobQueuedV1", Order, "[]"u8, []), Is.Null);
+            Assert.That(Read("JobPlacedV1", Order, new JsonObject { ["NodeId"] = "n-1" }, Meta("o-1")), Is.Null, "a placement with no device");
+        });
+    }
+
+    [Test]
+    public void The_readings_exchange_carries_a_nodes_readings_and_the_edges_pulse_told_apart_by_type()
+    {
+        var reading = ReadingSignal.Read("NodeReadings", """{"tenantId":"op","nodeId":"n-1","node":"lab-a","driver":"550","devices":[{"id":"gpu-0"}],"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
+        Assert.That(reading, Is.TypeOf<ReadingSignal.Reading>());
+        var r = (ReadingSignal.Reading)reading!;
+        Assert.That((r.NodeId, r.Devices.ToJsonString(), r.ReceivedAt), Is.EqualTo(("n-1", """[{"id":"gpu-0"}]""", Now)));
+
+        Assert.That(ReadingSignal.Read("EdgePulse", """{"pulseAt":"2026-10-24T08:00:00Z"}"""u8), Is.EqualTo(new ReadingSignal.Pulse(Now)));
+        Assert.That(ReadingSignal.Read("EdgePulse", """{"nodeId":"n-1","devices":[],"receivedAt":"2026-10-24T08:00:00Z"}"""u8), Is.Null, "a pulse is not a reading");
+        Assert.That(ReadingSignal.Read("Other", """{"pulseAt":"2026-10-24T08:00:00Z"}"""u8), Is.Null);
+        Assert.That(ReadingSignal.Read("NodeReadings", "nope"u8), Is.Null);
+    }
+
+    internal static MarketSignal.Event Event(string type, string stream, JsonObject data, JsonObject? metadata = null) =>
+        new(type, stream, Encoding.UTF8.GetBytes(data.ToJsonString()), metadata is null ? [] : Encoding.UTF8.GetBytes(metadata.ToJsonString()));
+
+    internal static JsonObject Meta(string correlation, string? tenant = "buyer") => new()
+    {
+        ["$correlationId"] = correlation, ["tenant-id"] = tenant, ["$applies"] = "2026-10-24T08:00:00Z"
+    };
+
+    private static JsonObject Fact(string type) => new()
+    {
+        ["NodeId"] = "n-1", ["FactId"] = Guid.NewGuid().ToString(), ["FactType"] = type, ["Fact"] = new JsonObject(), ["ReportedAt"] = "2026-10-24T08:00:00Z"
+    };
+
+    private static MarketChange? Read(string type, string stream, JsonObject data, JsonObject? metadata)
+    {
+        var e = Event(type, stream, data, metadata);
+        return MarketEvents.Read(e.Type, e.Stream, e.Data, e.Metadata);
+    }
+}
