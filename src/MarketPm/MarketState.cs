@@ -80,7 +80,7 @@ public sealed class MarketState
         }
     }
 
-    /// <summary>A node's readings: when it was last heard, its devices and the host memory it gives a job. A node not supervised is no node of the market's.</summary>
+    /// <summary>A node's readings: when it was last heard, its devices and the host memory its jobs share. A node not supervised is no node of the market's.</summary>
     public bool Apply(ReadingSignal.Reading reading)
     {
         if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
