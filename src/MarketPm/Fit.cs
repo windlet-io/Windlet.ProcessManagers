@@ -13,12 +13,20 @@ public static class Fit
     public static bool IsBusy(JsonObject device) => device["availability"] is JsonObject a && Board.Text(a, "state") == "busy";
 
     /// <summary>
+    /// What a node whose readings name no host memory is taken to give each job: small's floor, uncounted. A node built before it
+    /// reported its host memory gives every job its own ceiling, half its host's by default, so it takes small orders as it did
+    /// before the floors, until nodes upgrade themselves (behavioralstate/spec#134).
+    /// </summary>
+    public const long SilentNodeHostMemoryBytes = 16L * 1024 * 1024 * 1024;
+
+    /// <summary>
     /// Whether a node gives an order the host memory its size promises: always for an order with no host floor; for one with a
-    /// floor, only when the node's readings said how much host memory its jobs share, and that, less what its other orders
-    /// hold (their floors), is the floor or more.
+    /// floor, when the node's readings said how much host memory its jobs share and that, less what its other orders hold (their
+    /// floors), is the floor or more, or when they said none and the floor is <see cref="SilentNodeHostMemoryBytes"/> at most.
     /// </summary>
     public static bool GivesHostMemory(BoardNode node, long? hostMemoryBytes, long held = 0) =>
-        hostMemoryBytes is not > 0 || node.HostMemoryBytes - held >= hostMemoryBytes;
+        hostMemoryBytes is not > 0
+        || (node.HostMemoryBytes is { } pool ? pool - held >= hostMemoryBytes : hostMemoryBytes <= SilentNodeHostMemoryBytes);
 
     /// <summary>
     /// Whether a device meets the floors a device is held to: its memory, and the compute API at the order's version or newer. The

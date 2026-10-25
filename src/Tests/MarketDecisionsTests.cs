@@ -87,10 +87,20 @@ public class MarketDecisionsTests
     {
         var large = Queued(memory: 32 * Gb, version: "12.8", hostMemory: 64 * Gb);
         BoardNode Card(string id, long? hostMemory) => Node(id, hostMemory: hostMemory, devices: [Device(memory: 48 * Gb, version: "12.8")]);
-        Assert.That(Decide(Of([large], [Card("n-1", 31586676736), Card("n-2", null)])), Is.Empty, "29.4 GiB is under the floor; a node that says nothing gives nothing");
+        Assert.That(Decide(Of([large], [Card("n-1", 31586676736), Card("n-2", null)])), Is.Empty, "29.4 GiB is under the floor; a node that says nothing gives no more than small's");
         var place = Decide(Of([large], [Card("n-1", 31586676736), Card("n-2", null), Card("n-3", 64 * Gb)])).Single();
         Assert.That(place.Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-3"));
         Assert.That(Decide(Of([Queued()], [Card("n-2", null)])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-2"), "an order with no host floor takes any node");
+    }
+
+    [Test]
+    public void A_node_whose_readings_name_no_host_memory_takes_orders_up_to_smalls_floor_uncounted_as_before_the_floors()
+    {
+        var silent = Node("n-2", devices: [Device("gpu-0", memory: 32 * Gb, version: "12.8"), Device("gpu-1", memory: 32 * Gb, version: "12.8")]);
+        var smalls = new[] { Queued("o-1", hostMemory: 16 * Gb), Queued("o-2", hostMemory: 16 * Gb) };
+        Assert.That(Decide(Of(smalls, [silent])).Select(c => c.Data["Device"]!.GetValue<string>()), Is.EqualTo(new[] { "gpu-0", "gpu-1" }),
+            "a node built before it reported its host memory gives each job its own ceiling, as it did");
+        Assert.That(Decide(Of([Queued("o-3", memory: 24 * Gb, version: "12.8", hostMemory: 32 * Gb)], [silent])), Is.Empty, "medium needs a node that says it has 32 GiB");
     }
 
     [Test]
