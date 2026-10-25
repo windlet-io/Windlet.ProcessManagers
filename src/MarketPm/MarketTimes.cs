@@ -2,7 +2,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// When the clock alone could change what <see cref="MarketDecisions"/> decides, with no event or reading in between: the first
-/// moment after now a node up falls silent past the bound (once the readings path has been trusted for the whole bound), a queued
+/// moment after now a node up falls silent past the bound (once the readings have been trusted for the whole bound), a queued
 /// order's wait ends, a job outlives its deadline or a stop its grace. Pure. Between two of them nothing is due, so market-pm
 /// sleeps until the first, and an event or a reading wakes it sooner.
 /// </summary>

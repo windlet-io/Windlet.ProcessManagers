@@ -32,7 +32,7 @@ After every input it decides; between inputs it sleeps until the first moment th
 | Decision | Command |
 | --- | --- |
 | a node heard within `NodeSilenceSeconds`, holding a key and not up | `mark-node-up` |
-| a node up and unheard past `NodeSilenceSeconds`, once the telemetry has been current (its pulse within `PulseFreshSeconds` and caught up) for the whole bound | `mark-node-lost` |
+| a node up and unheard past `NodeSilenceSeconds`, once the readings have been trusted (the edge's pulse within `PulseFreshSeconds`, the readings queue live, the state aligned) for the whole bound | `mark-node-lost` |
 | a placed order whose node is not up (or is lost on this look) | `fail-job`, `node-lost` |
 | a queued order, oldest first, and a free device meeting its floors (memory, compute API and version) on a node that is up and holds a key | `place-job` |
 | a queued order no node took within its `DeadlineSeconds`, else `QueueWaitSeconds` | `fail-job`, `no-node-in-time` |

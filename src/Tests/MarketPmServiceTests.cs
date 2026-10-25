@@ -8,10 +8,10 @@ using static Tests.MarketEventsTests;
 namespace Tests;
 
 /// <summary>
-/// The whole loop on a fake clock, its subscriptions raised by the test: the board is read once when the subscription is
-/// confirmed and once more a little later, and never again until a subscription is confirmed again; from then on the market's
-/// events and the nodes' readings are what it decides on, and the clock alone only where a bound passes. A node's silence
-/// counts only while the edge's pulse is fresh and market-pm's readings queue is live.
+/// The whole loop on a fake clock, its subscriptions raised by the test: the board is read when the store subscription is
+/// confirmed and once more a little later, in place of the first, and never again until it is confirmed again; from then on
+/// the market's events and the nodes' readings are what it decides on, and the clock alone only where a bound passes. A
+/// node's silence counts only while the edge's pulse is fresh, market-pm's readings queue live and its state aligned.
 /// </summary>
 public class MarketPmServiceTests
 {

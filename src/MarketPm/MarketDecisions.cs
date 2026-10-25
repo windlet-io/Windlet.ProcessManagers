@@ -19,8 +19,8 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// current and the placements in flight in, the commands out.
 /// <list type="bullet">
 /// <item>A node heard within the silence bound, holding a key and not up: up. A node up and unheard past the bound: lost, but only
-/// once the telemetry has been current (its pulse fresh and caught up) for the whole bound, so an outage of the telemetry, or a
-/// start, never loses a node that was talking.</item>
+/// once the readings have been trusted (the edge's pulse fresh, the readings queue live, the state aligned) for the whole bound,
+/// so an outage of the edge or of the queue, or a start, never loses a node that was talking.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
 /// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up and holds a key
