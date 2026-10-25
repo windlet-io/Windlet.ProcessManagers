@@ -5,8 +5,8 @@ using static Tests.Boards;
 namespace Tests;
 
 /// <summary>
-/// market-pm's process state: the board loaded at the alignment, every event and reading folded in since, each fold a set so a
-/// second delivery changes nothing; what ended stays gone though a late board still shows it; the second read only adds.
+/// market-pm's process state: the board loaded at an alignment, every event and reading folded in since, each fold a set so a
+/// second delivery changes nothing; what ended stays gone though a late board still shows it; a node keeps its latest readings.
 /// </summary>
 public class MarketStateTests
 {
@@ -31,7 +31,7 @@ public class MarketStateTests
     }
 
     [Test]
-    public void What_ended_stays_gone_though_a_late_board_still_shows_it_and_the_second_read_only_adds()
+    public void What_ended_stays_gone_though_a_late_board_still_shows_it_and_a_later_board_replaces_the_rest()
     {
         var state = new MarketState();
         state.Load(Of([Queued("o-1"), Queued("o-2", queued: Now.AddSeconds(-20))], [Node()]), Now);
@@ -44,9 +44,10 @@ public class MarketStateTests
         Assert.That(state.Snapshot(Pulse).Orders, Is.Empty, "its queuing delivered again does not bring it back");
 
         state.Apply(new MarketChange.OrderQueued(Queued("o-4", queued: Now.AddSeconds(-30))), Now);
-        state.Apply(new MarketChange.OrderPlaced("o-4", "n-1", "gpu-0"), Now);
-        Assert.That(state.Merge(Of([Queued("o-3"), Queued("o-4"), Queued("o-1")], [Node(), Node("n-2")]), Now.AddSeconds(15)), Is.EqualTo(2), "o-3 and n-2");
-        Assert.That(state.Snapshot(Pulse).Orders.Select(o => (o.Order, o.Placed)), Is.EqualTo(new[] { ("o-4", true), ("o-3", false) }), "oldest first; o-4 kept as folded");
+        state.Load(Of([Queued("o-3"), Placed("o-5"), Queued("o-1")], [Node(), Node("n-2")]), Now.AddSeconds(15));
+        Assert.That(state.Snapshot(Pulse).Orders.Select(o => (o.Order, o.Placed)), Is.EqualTo(new[] { ("o-5", true), ("o-3", false) }),
+            "oldest first; o-4, not on the board, is not supervised: the board is read in place of what was");
+        Assert.That(state.Nodes, Is.EqualTo(2));
 
         state.Load(Of([Queued("o-1")]), Now + MarketState.GoneFor + TimeSpan.FromSeconds(1));
         Assert.That(state.Snapshot(Pulse).Orders.Single().Order, Is.EqualTo("o-1"), "forgotten once long gone: the board is the truth again");
@@ -66,7 +67,7 @@ public class MarketStateTests
         Assert.That((node.TenantId, node.Name, node.State, node.HoldsKey, node.HeardAt), Is.EqualTo(("op", "lab-a", "up", false, (DateTime?)null)));
 
         Assert.That(state.Apply(new MarketChange.Deleted(null, "n-1"), Now), Is.True);
-        state.Merge(Of([], [Node()]), Now);
+        state.Load(Of([], [Node()]), Now);
         Assert.That(state.Snapshot(Pulse).Nodes, Is.Empty);
     }
 
@@ -82,5 +83,20 @@ public class MarketStateTests
         var node = state.Snapshot(Pulse).Nodes.Single();
         Assert.That((node.HeardAt, node.Devices.ToJsonString()), Is.EqualTo(((DateTime?)Now, devices.ToJsonString())));
         Assert.That(state.Snapshot(Pulse).Telemetry, Is.EqualTo(Pulse));
+    }
+
+    [Test]
+    public void A_board_behind_the_readings_queue_does_not_take_a_nodes_latest_readings_back()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node(heard: Now.AddMinutes(-10))]), Now);
+        var devices = new JsonArray(Device("gpu-1"));
+        state.Apply(new ReadingSignal.Reading("n-1", devices, Now));
+        state.Load(Of([], [Node(state: "lost", heard: Now.AddMinutes(-10))]), Now.AddSeconds(5));
+        var node = state.Snapshot(Pulse).Nodes.Single();
+        Assert.That((node.State, node.HeardAt, node.Devices.ToJsonString()), Is.EqualTo(("lost", (DateTime?)Now, devices.ToJsonString())), "its state the board's, its readings the latest");
+
+        state.Load(Of([], [Node(heard: Now.AddSeconds(3))]), Now.AddSeconds(5));
+        Assert.That(state.Snapshot(Pulse).Nodes.Single().HeardAt, Is.EqualTo(Now.AddSeconds(3)), "a board ahead is the board's");
     }
 }

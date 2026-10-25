@@ -27,7 +27,7 @@ public sealed class MarketPmSettings
     public string ReadingsExchange { get; set; } = "windlet-readings";
     /// <summary>How long after its subscription is confirmed it reads the board: what happened just before reaches the board, the read model, a moment late.</summary>
     public int AlignSettleSeconds { get; set; } = 2;
-    /// <summary>How long after the alignment it reads the board once more, for what the first read was too early to show; that read only adds.</summary>
+    /// <summary>How long after the alignment it reads the board once more, in place of the first, for what the read model had not caught up with then.</summary>
     public int AlignAgainSeconds { get; set; } = 15;
     /// <summary>How long a node may go unheard before it is lost; how recent its readings must be to bring it up.</summary>
     public int NodeSilenceSeconds { get; set; } = 90;

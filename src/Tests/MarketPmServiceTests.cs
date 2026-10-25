@@ -109,6 +109,39 @@ public class MarketPmServiceTests
     }
 
     [Test]
+    public async Task An_order_the_first_read_showed_and_the_second_does_not_is_no_longer_supervised()
+    {
+        // The read model behind on the first read: o-1 had ended while market-pm was not subscribed. No node could take it then.
+        _wire.NextBoards.Enqueue(BoardJson(node: false));
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        await Run(TimeSpan.FromSeconds(40), () => false);
+        Assert.That(_wire.Reads, Is.EqualTo(2));
+        Assert.That(_wire.Commands, Is.Empty, "o-1 is not placed on the node the second read shows");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task What_arrived_since_the_confirmation_is_folded_onto_the_second_read_too()
+    {
+        _wire.Board = BoardJson(order: false, node: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Reads == 1), Is.True);
+        _events.Raise(Event("NodeRegisteredV1", "WindletMarket-Hosting-n-1", new JsonObject { ["TenantId"] = "operator", ["Name"] = "lab-a" }, Meta("n-1", "operator")));
+        _events.Raise(Event("NodeStateChangedV1", "WindletMarket-Hosting-n-1", new JsonObject { ["State"] = "up" }, Meta("n-1")));
+        _readings.Raise(new ReadingSignal.Live());
+        _readings.Raise(new ReadingSignal.Reading("n-1", new JsonArray(Device()), Now));
+        Assert.That(await Run(TimeSpan.FromSeconds(30), () => _wire.Reads == 2), Is.True);
+        // The second read does not show the node yet; it is still supervised, and takes the order queued next.
+        _events.Raise(Queuing());
+        Assert.That(await Eventually(() => _wire.Commands.Count == 1), Is.True);
+        Assert.That(_wire.Commands.Single().Schema, Is.EqualTo("place-job"));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task A_send_the_api_did_not_take_is_tried_again_once_the_retry_window_passes()
     {
         _wire.CommandStatus = System.Net.HttpStatusCode.ServiceUnavailable;
@@ -150,6 +183,43 @@ public class MarketPmServiceTests
             if (t <= TimeSpan.FromSeconds(20) || t >= TimeSpan.FromSeconds(100)) PulseEvery10s(t);
         }), Is.True);
         Assert.That(LostAt(), Is.InRange(Now.AddSeconds(190), Now.AddSeconds(200)), "trusted again from 08:01:40, not lost at 08:02:10");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_pulse_that_goes_stale_while_the_store_is_dropped_breaks_the_trust_so_no_node_is_lost_for_the_outage()
+    {
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        _readings.Raise(new ReadingSignal.Live());
+        // Trusted from 08:00:00; the store drops at 08:00:30 and the edge stops pulsing after 08:00:30; both back at 08:02:30.
+        Assert.That(await Run(TimeSpan.FromSeconds(300), Lost, t =>
+        {
+            if (t == TimeSpan.FromSeconds(30)) _events.Drop();
+            if (t == TimeSpan.FromSeconds(150)) _events.Raise(new MarketSignal.Live());
+            if (t <= TimeSpan.FromSeconds(30) || t >= TimeSpan.FromSeconds(150)) PulseEvery10s(t);
+        }), Is.True);
+        Assert.That(LostAt(), Is.InRange(Now.AddSeconds(240), Now.AddSeconds(250)), "trusted again from 08:02:30, not lost on the alignment");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_realignment_on_a_board_behind_the_readings_does_not_lose_a_node_just_heard()
+    {
+        _wire.Board = BoardJson(order: false);
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        _readings.Raise(new ReadingSignal.Live());
+        // The node reports every 10 s on the queue; the telemetry's index, and so the board, stays at 07:59:55.
+        Assert.That(await Run(TimeSpan.FromSeconds(200), Lost, t =>
+        {
+            if (t.Ticks % TimeSpan.FromSeconds(10).Ticks == 0) _readings.Raise(new ReadingSignal.Reading("n-1", new JsonArray(Device()), Now + t));
+            if (t == TimeSpan.FromSeconds(120)) _events.Drop();
+            if (t == TimeSpan.FromSeconds(125)) _events.Raise(new MarketSignal.Live());
+            PulseEvery10s(t);
+        }), Is.False);
+        Assert.That(_wire.Reads, Is.EqualTo(4), "aligned twice on each confirmation");
         await service.StopAsync(CancellationToken.None);
     }
 

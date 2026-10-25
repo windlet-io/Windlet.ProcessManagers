@@ -4,13 +4,15 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// What market-pm supervises, its own process state: every live order and every node, as the board said at the alignment and
-/// as the market's events and the nodes' readings changed it since. Pure: the alignment loads it, a change or a reading folds
+/// as the market's events and the nodes' readings changed it since. Pure: an alignment loads it, a change or a reading folds
 /// into it, and <see cref="Snapshot"/> is the board <see cref="MarketDecisions"/> decides on.
 /// <list type="bullet">
 /// <item>Every fold is a set, never a toggle, so an event folded twice (the alignment's board already showed it, and the
 /// subscription delivered it again) leaves what once did; an order's queuing never undoes its placement.</item>
 /// <item>An order or node that ended or was deleted is remembered for <see cref="GoneFor"/>, so an alignment's board that
 /// still shows it does not bring it back.</item>
+/// <item>A node keeps the latest of its readings across an alignment: the board's come from the telemetry's index, which may
+/// be behind what market-pm's own queue delivered.</item>
 /// </list>
 /// </summary>
 public sealed class MarketState
@@ -24,24 +26,21 @@ public sealed class MarketState
     public int Orders => _orders.Count;
     public int Nodes => _nodes.Count;
 
-    /// <summary>The board as the alignment read it, in place of what was supervised; what ended since is still gone.</summary>
+    /// <summary>
+    /// The board as an alignment read it, in place of what was supervised; what ended since is still gone, and a node heard
+    /// later than the board says keeps its latest readings.
+    /// </summary>
     public void Load(Board board, DateTime now)
     {
+        foreach (var old in _gone.Where(g => now - g.Value > GoneFor).Select(g => g.Key).ToList()) _gone.Remove(old);
+        var heard = _nodes.Values.Where(n => n.HeardAt is not null).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         _orders.Clear();
         _nodes.Clear();
-        Merge(board, now);
-    }
-
-    /// <summary>What the board shows that is not supervised yet and has not ended: added, nothing else changed.</summary>
-    public int Merge(Board board, DateTime now)
-    {
-        foreach (var old in _gone.Where(g => now - g.Value > GoneFor).Select(g => g.Key).ToList()) _gone.Remove(old);
-        var added = 0;
-        foreach (var order in board.Orders)
-            if (!_gone.ContainsKey(order.Order) && _orders.TryAdd(order.Order, order)) added++;
-        foreach (var node in board.Nodes)
-            if (!_gone.ContainsKey(node.NodeId) && _nodes.TryAdd(node.NodeId, node)) added++;
-        return added;
+        foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
+        foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
+            _nodes[node.NodeId] = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
+                ? node with { HeardAt = was.HeardAt, Devices = was.Devices }
+                : node;
     }
 
     /// <summary>One of the market's events folded in; false when it changed nothing supervised.</summary>

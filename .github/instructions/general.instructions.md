@@ -16,9 +16,10 @@ repository's own that it holds every change to, and what its reviewer reads with
   server to the streams it reacts to, no checkpoint) behind an abstraction it owns (`IMarketEvents`), with a handler table
   keyed by event type, and MAY consume Windlet.Api's readings exchange on a queue of its own deleted with its connection
   (`IReadings`): readings and the edge's pulse are transient, never on a stream. Its process state is folded from them.
-- It reads the board only to align: once each subscription is confirmed (on start, after a drop), with what arrived since
-  the confirmation folded onto it, and once more a little later, adding only. Until aligned after a confirmation it decides
-  nothing, so nothing that happened while it was down or not subscribed is lost. Every fold is a set, never a toggle.
+- It reads the board only to align: once its store subscription is confirmed (on start, after a drop), with what arrived
+  since the confirmation folded onto it, and once more a little later in place of the first, the same folded onto it. Until aligned after that confirmation
+  it decides nothing, so nothing that happened while it was down or not subscribed is lost. A readings queue that drops
+  reads nothing: it breaks the trust in a node's silence instead. Every fold is a set, never a toggle.
 - The clock wakes it only where a bound passes with nothing in between (`MarketTimes`), or a command held lapses.
 - Every command's id is made from what it is for, and the component guards it on its own stream, so a second send never
   makes a second placement or stop. A send that fails is logged and counted, and tried again once the retry window

@@ -38,7 +38,7 @@ internal static class Boards
         MarketDecisions.Decide(board, Now, trustedSince ?? Trusted, inFlight ?? [], Rules);
 
     /// <summary>get-market-board's answer: order o-1 queued for 8 GB of CUDA (or none), and node n-1 up with one free device, heard when said.</summary>
-    public static string BoardJson(bool order = true, string heard = "2026-10-24T07:59:55Z") => new JsonObject
+    public static string BoardJson(bool order = true, string heard = "2026-10-24T07:59:55Z", bool node = true) => new JsonObject
     {
         ["orders"] = order
             ? new JsonArray(new JsonObject
@@ -46,11 +46,13 @@ internal static class Boards
                 ["order"] = "o-1", ["tenant_id"] = "buyer", ["queued_at"] = "2026-10-24T07:59:50Z", ["memory_bytes"] = 8 * Gb, ["compute_api"] = "cuda"
             })
             : new JsonArray(),
-        ["nodes"] = new JsonArray(new JsonObject
-        {
-            ["node_id"] = "n-1", ["tenant_id"] = "operator", ["name"] = "lab-a", ["state"] = "up", ["holds_key"] = true,
-            ["heard_at"] = heard, ["devices"] = new JsonArray(Device())
-        }),
+        ["nodes"] = node
+            ? new JsonArray(new JsonObject
+            {
+                ["node_id"] = "n-1", ["tenant_id"] = "operator", ["name"] = "lab-a", ["state"] = "up", ["holds_key"] = true,
+                ["heard_at"] = heard, ["devices"] = new JsonArray(Device())
+            })
+            : new JsonArray(),
         ["telemetry"] = new JsonObject { ["pulse_at"] = "2026-10-24T07:59:58Z", ["caught_up"] = true }
     }.ToJsonString();
 }

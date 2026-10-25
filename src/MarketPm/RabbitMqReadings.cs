@@ -8,7 +8,8 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// <summary>
 /// <see cref="IReadings"/> on RabbitMQ: a server-named, exclusive queue bound to the readings exchange, deleted with the
 /// connection, read with automatic acknowledgement. A reading is transient: one sent while market-pm was not connected is gone,
-/// and the node's next one says the same. The broker closing the connection or the channel ends the stream with its reason.
+/// and the node's next one says the same. The broker closing the connection or the channel, or cancelling the consumer (its
+/// queue deleted), ends the stream with its reason.
 /// </summary>
 public sealed class RabbitMqReadings(MarketPmSettings settings) : IReadings
 {
@@ -33,6 +34,11 @@ public sealed class RabbitMqReadings(MarketPmSettings settings) : IReadings
         var queue = await channel.QueueDeclareAsync(string.Empty, durable: false, exclusive: true, autoDelete: true, cancellationToken: ct);
         await channel.QueueBindAsync(queue.QueueName, settings.ReadingsExchange, string.Empty, cancellationToken: ct);
         var consumer = new AsyncEventingBasicConsumer(channel);
+        consumer.UnregisteredAsync += (_, _) =>
+        {
+            signals.Writer.TryComplete(new IOException("the broker cancelled market-pm's readings consumer"));
+            return Task.CompletedTask;
+        };
         consumer.ReceivedAsync += (_, delivery) =>
         {
             if (ReadingSignal.Read(delivery.BasicProperties.Type, delivery.Body.Span) is { } signal) signals.Writer.TryWrite(signal);

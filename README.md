@@ -20,11 +20,13 @@ commands on each account's route, naming itself as who each is for (`X-On-Behalf
 - **The clock**, only where a bound passes with nothing in between (`MarketTimes`: a silence, a queued order's wait, a
   job's deadline, a stop's grace), and when a command held lapses.
 
-`get-market-board` on the platform's tenant is read only to align: `AlignSettleSeconds` after the subscription is confirmed
+`get-market-board` on the platform's tenant is read only to align: `AlignSettleSeconds` after the store subscription is confirmed
 (on start, and after a drop, so what happened while it was not subscribed is on the board), with every event and reading
-that arrived since the confirmation folded onto it, and once more `AlignAgainSeconds` later for what the first read was
-too early to show (that read only adds). Every fold is a set, so an event the board already showed changes nothing, and
-what ended stays gone though a late board still shows it. Until it is aligned after a confirmation it decides nothing.
+that arrived since the confirmation folded onto it, and once more `AlignAgainSeconds` later, in place of the first, with
+the same folded onto it, for what the read model had not caught up with on the first read (an order queued or ended while
+market-pm was not subscribed). Every fold is a set, so an event the board already showed changes nothing; what ended stays
+gone though a late board still shows it, and a node keeps readings newer than the board's. Until it is aligned after a
+confirmation it decides nothing. A dropped readings queue reads no board: it breaks the trust in a node's silence.
 After every input it decides; between inputs it sleeps until the first moment the clock alone could change a decision.
 
 | Decision | Command |
