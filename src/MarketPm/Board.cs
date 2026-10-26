@@ -17,12 +17,17 @@ public sealed record BoardOrder(
 
 /// <summary>
 /// A node as get-market-board serves it: its state, whether it holds a key, when it was last heard, its latest devices (best-peer's
-/// get-hardware-state) and the host memory its latest readings say its jobs share (null when they said none).
+/// get-hardware-state), the host memory its latest readings say its jobs share (null when they said none) and its status on the
+/// market (onboarding, onboarded, open, closed, retired; null for a node registered on an account).
 /// </summary>
-public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null)
+public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null,
+    string? Status = null)
 {
     public const string Up = "up";
+    public const string Open = "open";
     public bool IsUp => State == Up;
+    /// <summary>Whether orders are placed on it: a node of the fleet once opened, a node registered on an account until it is closed.</summary>
+    public bool OnMarket => Status is null or Open;
 }
 
 /// <summary>
@@ -66,7 +71,7 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
 
     private static BoardNode ToNode(JsonObject n) => new(
         Required(n, "node_id"), Required(n, "tenant_id"), Required(n, "name"), Text(n, "state") ?? string.Empty, Value<bool>(n, "holds_key") ?? false,
-        Date(n, "heard_at"), n["devices"] is JsonArray devices ? (JsonArray)devices.DeepClone() : [], Value<long>(n, "host_memory_bytes"));
+        Date(n, "heard_at"), n["devices"] is JsonArray devices ? (JsonArray)devices.DeepClone() : [], Value<long>(n, "host_memory_bytes"), Text(n, "status"));
 
     internal static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 

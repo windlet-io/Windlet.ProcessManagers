@@ -72,6 +72,28 @@ public class MarketStateTests
     }
 
     [Test]
+    public void A_node_of_the_fleet_is_onboarded_keyed_opened_closed_and_retired_by_its_events()
+    {
+        var state = new MarketState();
+        state.Load(Of(), Now);
+        Assert.That(state.Apply(new MarketChange.NodeStatus("n-1", "open", null), Now), Is.False, "no node of the market's yet");
+        Assert.That(state.Apply(new MarketChange.NodeOnboarding("n-1", "fleet-001", "verda-a100-1"), Now), Is.True);
+        Assert.That(state.Apply(new MarketChange.NodeOnboarding("n-1", "fleet-001", "verda-a100-1"), Now), Is.False, "a new token changes nothing supervised");
+        Assert.That((state.Snapshot(Pulse).Nodes.Single().Status, state.Snapshot(Pulse).Nodes.Single().HoldsKey), Is.EqualTo(("onboarding", false)));
+
+        Assert.That(state.Apply(new MarketChange.NodeStatus("n-1", "onboarded", true), Now), Is.True);
+        Assert.That(state.Apply(new MarketChange.NodeStatus("n-1", "onboarded", true), Now), Is.False);
+        Assert.That(state.Apply(new MarketChange.NodeStatus("n-1", "open", null), Now), Is.True);
+        var open = state.Snapshot(Pulse).Nodes.Single();
+        Assert.That((open.TenantId, open.Name, open.Status, open.HoldsKey, open.OnMarket), Is.EqualTo(("fleet-001", "verda-a100-1", "open", true, true)));
+
+        Assert.That(state.Apply(new MarketChange.NodeStatus("n-1", "closed", null), Now), Is.True);
+        Assert.That(state.Snapshot(Pulse).Nodes.Single().OnMarket, Is.False);
+        Assert.That(state.Apply(new MarketChange.NodeStatus("n-1", "retired", false), Now), Is.True);
+        Assert.That((state.Snapshot(Pulse).Nodes.Single().Status, state.Snapshot(Pulse).Nodes.Single().HoldsKey), Is.EqualTo(("retired", false)));
+    }
+
+    [Test]
     public void A_reading_is_when_a_known_node_was_last_heard_and_its_devices_and_an_older_one_changes_nothing()
     {
         var state = new MarketState();

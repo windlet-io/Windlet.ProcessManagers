@@ -25,6 +25,9 @@ internal static class Boards
     public static BoardNode Node(string id = "n-1", string state = "up", bool key = true, DateTime? heard = null, long? hostMemory = null, params JsonObject[] devices) =>
         new(id, "operator", $"lab-{id}", state, key, heard ?? Now.AddSeconds(-5), devices.Length > 0 ? new JsonArray(devices.Select(d => (JsonNode)d).ToArray()) : new JsonArray(Device()), hostMemory);
 
+    /// <summary>A node of the fleet, up with one free device, at this status on the market.</summary>
+    public static BoardNode FleetNode(string status, string id = "n-1") => Node(id) with { TenantId = "fleet-001", Status = status };
+
     public static BoardOrder Queued(string id = "o-1", DateTime? queued = null, int? deadline = null, long memory = 8 * Gb, string api = "cuda", string? version = null, long? hostMemory = null) =>
         new(id, "buyer", queued ?? Now.AddSeconds(-10), deadline, memory, api, version, null, null, null, null, hostMemory);
 

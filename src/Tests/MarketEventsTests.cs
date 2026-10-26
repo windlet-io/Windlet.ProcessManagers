@@ -74,6 +74,20 @@ public class MarketEventsTests
     }
 
     [Test]
+    public void A_fleet_nodes_onboarding_and_its_moves_on_the_market_are_read_from_its_hosting_stream()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Read("NodeOnboardingStartedV1", Hosting, new JsonObject { ["TenantId"] = "fleet-001", ["Name"] = "verda-a100-1", ["TokenHash"] = "h", ["ExpiresAt"] = "2026-10-24T09:00:00Z", ["StartedAt"] = "2026-10-24T08:00:00Z" }, Meta("n-1", "fleet-001")),
+                Is.EqualTo(new MarketChange.NodeOnboarding("n-1", "fleet-001", "verda-a100-1")));
+            Assert.That(Read("NodeOnboardedV1", Hosting, new JsonObject { ["KeyHash"] = "h", ["OnboardedAt"] = "2026-10-24T08:01:00Z" }, Meta("n-1")), Is.EqualTo(new MarketChange.NodeStatus("n-1", "onboarded", true)));
+            Assert.That(Read("NodeOpenedV1", Hosting, new JsonObject { ["OpenedAt"] = "2026-10-24T08:02:00Z" }, Meta("n-1")), Is.EqualTo(new MarketChange.NodeStatus("n-1", "open", null)));
+            Assert.That(Read("NodeClosedV1", Hosting, new JsonObject { ["ClosedAt"] = "2026-10-24T08:03:00Z" }, Meta("n-1")), Is.EqualTo(new MarketChange.NodeStatus("n-1", "closed", null)));
+            Assert.That(Read("NodeRetiredV1", Hosting, new JsonObject { ["RetiredAt"] = "2026-10-24T08:04:00Z" }, Meta("n-1")), Is.EqualTo(new MarketChange.NodeStatus("n-1", "retired", false)));
+        });
+    }
+
+    [Test]
     public void With_no_correlation_the_streams_key_names_it_and_with_no_time_of_its_own_it_is_when_it_applied()
     {
         var change = Read("NodeFactReportedV1", Order, new JsonObject { ["NodeId"] = "n-1", ["FactType"] = "JobStarted" }, new JsonObject { ["$applies"] = "2026-10-24T08:00:00Z" });

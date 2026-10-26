@@ -70,6 +70,13 @@ public sealed class MarketState
                 return _nodes.TryGetValue(s.NodeId, out var n) && Set(n with { State = s.State });
             case MarketChange.NodeKey k:
                 return _nodes.TryGetValue(k.NodeId, out var keyed) && Set(keyed with { HoldsKey = k.Holds });
+            case MarketChange.NodeOnboarding o:
+                if (_nodes.ContainsKey(o.NodeId)) return false;
+                _gone.Remove(o.NodeId);
+                _nodes[o.NodeId] = new BoardNode(o.NodeId, o.TenantId, o.Name, string.Empty, false, null, [], null, "onboarding");
+                return true;
+            case MarketChange.NodeStatus s:
+                return _nodes.TryGetValue(s.NodeId, out var moved) && Set(moved with { Status = s.Status, HoldsKey = s.Holds ?? moved.HoldsKey });
             case MarketChange.Deleted d:
                 var gone = false;
                 if (d.Order is { } order) { Gone(order, now); gone |= _orders.Remove(order); }

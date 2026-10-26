@@ -98,7 +98,7 @@ public static class MarketDecisions
 
     private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding)
     {
-        foreach (var node in up.Where(n => n.HoldsKey && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

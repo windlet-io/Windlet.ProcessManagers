@@ -13,7 +13,8 @@ commands on each account's route, naming itself as who each is for (`X-On-Behalf
   `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event type, each read into what it
   changes: `JobQueuedV1` and `JobQueuedV2` (which adds the size's host memory floor), `JobPlacedV1`, `JobStoppingV1`, `JobFailedV1`, `JobStoppedV1`, the `NodeFactReportedV1` facts
   `JobStarted`, `JobFinished`, `JobFailed` and `JobStopped`, `NodeRegisteredV1`, `NodeStateChangedV1`, `NodeKeyReplacedV1`,
-  `NodeKeyRevokedV1`, and a deleted stream; everything else is ignored).
+  `NodeKeyRevokedV1`, a fleet node's `NodeOnboardingStartedV1`, `NodeOnboardedV1`, `NodeOpenedV1`, `NodeClosedV1` and
+  `NodeRetiredV1`, and a deleted stream; everything else is ignored).
 - **The nodes' readings and the edge's pulse**, on a queue of its own on Windlet.Api's `windlet-readings` fan-out exchange
   (`RabbitMqReadings`: server-named, exclusive, deleted with the connection). A reading is when a node was last heard, its
   devices and the host memory its jobs share; the pulse (`EdgePulse`, every `EdgePulseSeconds` of Windlet.Api's) says the edge is up and takes readings.
@@ -34,7 +35,7 @@ After every input it decides; between inputs it sleeps until the first moment th
 | a node heard within `NodeSilenceSeconds`, holding a key and not up | `mark-node-up` |
 | a node up and unheard past `NodeSilenceSeconds`, once the readings have been trusted (the edge's pulse within `PulseFreshSeconds`, the readings queue live, the state aligned) for the whole bound | `mark-node-lost` |
 | a placed order whose node is not up (or is lost on this look) | `fail-job`, `node-lost` |
-| a queued order, oldest first, and a free device meeting its floors (memory, compute API and version) on a node that is up, holds a key and, when the order's size has a host memory floor, said in its readings how much host memory its jobs share, and that, less the floors of its live orders, its placements in flight and those decided before on the same read, still holds the order's; a node whose readings say none takes a floor of 16 GiB at most (small's), uncounted, as a node built before it reported its host memory gives each job its own ceiling | `place-job` |
+| a queued order, oldest first, and a free device meeting its floors (memory, compute API and version) on a node that is up, holds a key, is on the market (a node of the fleet once opened, a node registered on an account until an administrator closes it; the board's `status`) and, when the order's size has a host memory floor, said in its readings how much host memory its jobs share, and that, less the floors of its live orders, its placements in flight and those decided before on the same read, still holds the order's; a node whose readings say none takes a floor of 16 GiB at most (small's), uncounted, as a node built before it reported its host memory gives each job its own ceiling | `place-job` |
 | a queued order no node took within its `DeadlineSeconds`, else `QueueWaitSeconds` | `fail-job`, `no-node-in-time` |
 | a job running past its `DeadlineSeconds` | `stop-overdue-job` |
 | a stop its node did not confirm within `StopGraceSeconds` | `end-unconfirmed-stop` |

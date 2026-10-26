@@ -149,6 +149,16 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void An_order_is_placed_on_a_node_of_the_fleet_only_once_it_is_open_and_never_once_closed_or_retired()
+    {
+        foreach (var status in new[] { "onboarding", "onboarded", "closed", "retired" })
+            Assert.That(Decide(Of([Queued()], [FleetNode(status)])), Is.Empty, status);
+        var place = Decide(Of([Queued()], [FleetNode("closed", "n-1"), FleetNode("open", "n-2")])).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>(), place.Data["NodeTenantId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2", "fleet-001")));
+        Assert.That(Decide(Of([Queued()], [Node() with { Status = "closed" }])), Is.Empty, "a node registered on an account and closed by the administrator");
+    }
+
+    [Test]
     public void A_queued_order_no_node_takes_fails_once_its_wait_is_over()
     {
         Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-899))])), Is.Empty);

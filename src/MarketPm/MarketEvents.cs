@@ -15,6 +15,10 @@ public abstract record MarketChange
     public sealed record NodeRegistered(string NodeId, string TenantId, string Name) : MarketChange;
     public sealed record NodeState(string NodeId, string State) : MarketChange;
     public sealed record NodeKey(string NodeId, bool Holds) : MarketChange;
+    /// <summary>A node of the fleet starts onboarding: no key yet, nothing placed on it.</summary>
+    public sealed record NodeOnboarding(string NodeId, string TenantId, string Name) : MarketChange;
+    /// <summary>A node of the fleet moves on the market (onboarded, open, closed, retired); Holds, when its key came or went with it.</summary>
+    public sealed record NodeStatus(string NodeId, string Status, bool? Holds) : MarketChange;
     /// <summary>A stream deleted (an account cleaned up): its order or node is gone.</summary>
     public sealed record Deleted(string? Order, string? NodeId) : MarketChange;
 }
@@ -54,7 +58,14 @@ public static class MarketEvents
             : null,
         ["NodeStateChangedV1"] = (id, _, d, _) => Text(d, "State") is { } state ? new MarketChange.NodeState(id, state) : null,
         ["NodeKeyReplacedV1"] = (id, _, _, _) => new MarketChange.NodeKey(id, true),
-        ["NodeKeyRevokedV1"] = (id, _, _, _) => new MarketChange.NodeKey(id, false)
+        ["NodeKeyRevokedV1"] = (id, _, _, _) => new MarketChange.NodeKey(id, false),
+        ["NodeOnboardingStartedV1"] = (id, tenant, d, _) => Text(d, "Name") is { } name
+            ? new MarketChange.NodeOnboarding(id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, name)
+            : null,
+        ["NodeOnboardedV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "onboarded", true),
+        ["NodeOpenedV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "open", null),
+        ["NodeClosedV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "closed", null),
+        ["NodeRetiredV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "retired", false)
     };
 
     /// <summary>An order taken, with its floors; the host memory one is on the second version alone, and only when its size has one.</summary>
