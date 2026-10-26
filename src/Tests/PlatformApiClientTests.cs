@@ -39,6 +39,19 @@ public class PlatformApiClientTests
         Assert.That(request.Headers["X-Api-Key"], Is.EqualTo("pm-key"));
     }
 
+    [TestCase(null, true)]
+    [TestCase("open", true)]
+    [TestCase("onboarding", false)]
+    [TestCase("onboarded", false)]
+    [TestCase("closed", false)]
+    [TestCase("retired", false)]
+    public async Task A_nodes_status_on_the_market_is_read_off_the_board(string? status, bool onMarket)
+    {
+        _wire.Board = BoardJson(status: status);
+        var node = (await _api.ReadBoardAsync(CancellationToken.None))!.Nodes.Single();
+        Assert.That((node.Status, node.OnMarket), Is.EqualTo((status, onMarket)));
+    }
+
     [TestCase(HttpStatusCode.ServiceUnavailable, "{}")]
     [TestCase(HttpStatusCode.OK, """{"orders":[]}""")]
     public async Task A_board_that_cannot_be_read_is_none(HttpStatusCode status, string body)

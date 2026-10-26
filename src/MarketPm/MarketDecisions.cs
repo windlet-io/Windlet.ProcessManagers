@@ -23,8 +23,8 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// so an outage of the edge or of the queue, or a start, never loses a node that was talking.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
-/// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up, holds a key
-/// and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
+/// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up, holds a key,
+/// is on the market (a node of the fleet once opened, a node registered on an account until closed) and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
 /// on this read, still holds the order's (a device is free when it is not busy, runs no live order and is held by no placement in
 /// flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
 /// </list>
