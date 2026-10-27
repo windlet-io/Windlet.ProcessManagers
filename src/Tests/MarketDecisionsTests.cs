@@ -94,6 +94,28 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void A_queued_order_is_placed_on_the_smallest_free_device_that_meets_its_floors_whatever_the_node()
+    {
+        var whole = Node("n-1", devices: [Device("gpu-0", memory: 80 * Gb, version: "12.8")]);
+        var split = Node("n-2", devices: [Device("MIG-big", memory: 40 * Gb, version: "12.8"), Device("MIG-small", memory: 10 * Gb, version: "12.8")]);
+        string Where(BoardOrder order) => Decide(Of([order], [whole, split])).Single() is var c ? $"{c.Data["NodeId"]}/{c.Data["Device"]}" : "";
+        Assert.That(Where(Queued()), Is.EqualTo("n-2/MIG-small"), "small takes an instance, not the whole card listed first");
+        Assert.That(Where(Queued(memory: 24 * Gb, version: "12.8")), Is.EqualTo("n-2/MIG-big"), "medium the closest that holds it");
+        Assert.That(Where(Queued(memory: 80 * Gb, version: "12.8")), Is.EqualTo("n-1/gpu-0"), "xlarge the only one that holds it");
+    }
+
+    [Test]
+    public void An_order_spills_onto_a_bigger_device_once_every_smaller_one_that_fits_is_taken()
+    {
+        var whole = Node("n-1", devices: [Device("gpu-0", memory: 80 * Gb, version: "12.8")]);
+        var split = Node("n-2", devices: [Device("MIG-big", memory: 40 * Gb, version: "12.8"), Device("MIG-small", memory: 10 * Gb, version: "12.8")]);
+        var smalls = Enumerable.Range(1, 4).Select(i => Queued($"o-{i}", queued: Now.AddSeconds(-20 + i))).ToList();
+        Assert.That(Decide(Of(smalls, [whole, split])).Select(c => (c.Order, $"{c.Data["Device"]}")),
+            Is.EqualTo(new[] { ("o-1", "MIG-small"), ("o-2", "MIG-big"), ("o-3", "gpu-0") }), "oldest first, each on the smallest still free; the fourth waits");
+        Assert.That(Decide(Of([Queued()], [whole])).Single().Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-0"), "a whole card when nothing smaller is up");
+    }
+
+    [Test]
     public void An_order_with_a_host_memory_floor_is_placed_only_on_a_node_that_gives_a_job_that_much()
     {
         var large = Queued(memory: 32 * Gb, version: "12.8", hostMemory: 64 * Gb);

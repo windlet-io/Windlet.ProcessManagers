@@ -24,7 +24,7 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// so an outage of the edge or of the queue, or a start, never loses a node that was talking.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
-/// <item>A queued order, oldest first: placed on the first free device that meets its floors, of a node that is up, holds a key,
+/// <item>A queued order, oldest first: placed on the smallest free device that meets its floors (a bigger one only once every smaller one that fits is taken), of a node that is up, holds a key,
 /// is on the market (a node of the fleet once opened, a node registered on an account until closed) and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
 /// on this read, still holds the order's (a device is free when it is not busy, runs no live order and is held by no placement in
 /// flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
@@ -102,15 +102,24 @@ public static class MarketDecisions
         return commands;
     }
 
+    /// <summary>
+    /// The smallest free device that meets the order's floors, by its memory, on any node that can take it: a small order takes a
+    /// MIG instance before a whole card, a larger one the closest card that holds it, and an order spills onto a bigger device only
+    /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order.
+    /// </summary>
     private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding)
     {
+        (BoardNode Node, string Device)? best = null;
+        var bestMemory = long.MaxValue;
         foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;
-                if (Fit.Meets(device, order.MemoryBytes, order.ComputeApi, order.ComputeVersion)) return (node, id);
+                if (!Fit.Meets(device, order.MemoryBytes, order.ComputeApi, order.ComputeVersion) || Fit.TotalMemory(device) >= bestMemory) continue;
+                best = (node, id);
+                bestMemory = Fit.TotalMemory(device);
             }
-        return null;
+        return best;
     }
 
     /// <summary>A node's command: its id is the node and what it was decided on (the state it leaves, the silence since its last reading).</summary>
