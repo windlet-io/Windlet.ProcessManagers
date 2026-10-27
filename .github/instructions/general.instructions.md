@@ -25,8 +25,11 @@ repository's own that it holds every change to, and what its reviewer reads with
   makes a second placement or stop. A send that fails is logged and counted, and tried again once the retry window
   passes. There is no dead-letter path. What was sent is not sent again within the resend window, and what it holds in
   flight (a device placed on) is held until its event arrives.
-- A decision on silence counts only while what reports the silence is current: market-pm loses no node unless the edge's
-  pulse has been fresh, its readings queue live and its state aligned for the whole silence bound.
+- A decision on silence counts only while what reports the silence is current: market-pm loses no node for its silence
+  unless the edge's pulse has been fresh, its readings queue live and its state aligned for the whole silence bound. A
+  node up that holds no key (revoked or retired) is lost at once, whatever the telemetry: nothing can authenticate as it.
+- An order is placed on the smallest free device that meets its floors, whatever the node, ties in the board's order; it
+  spills onto a bigger device only when every smaller one that fits is taken.
 - Decisions live in pure classes, the clock passed in (`MarketDecisions`, `MarketState`, `MarketTimes`, `TelemetryWatch`,
   `DispatchLedger`); the loop only moves bytes between the API, the subscriptions and them.
 - Its own host: a generic host with no web server, on the runtime image, one resident `BackgroundService` per process
