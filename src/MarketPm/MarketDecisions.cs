@@ -18,7 +18,8 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// What the market must be told, read off one board at one moment. Pure: the board, the clock, since when the telemetry has been
 /// current and the placements in flight in, the commands out.
 /// <list type="bullet">
-/// <item>A node heard within the silence bound, holding a key and not up: up. A node up and unheard past the bound: lost, but only
+/// <item>A node heard within the silence bound, holding a key and not up: up. A node up that holds no key (retired, or its key
+/// revoked): lost at once, since nothing it sends is heard any more. A node up and unheard past the bound: lost, but only
 /// once the readings have been trusted (the edge's pulse fresh, the readings queue live, the state aligned) for the whole bound,
 /// so an outage of the edge or of the queue, or a start, never loses a node that was talking.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
@@ -45,6 +46,11 @@ public static class MarketDecisions
             var heard = node.HeardAt is { } at && now - at <= rules.NodeSilence;
             if (!node.IsUp && node.HoldsKey && heard)
                 commands.Add(NodeCommand("mark-node-up", "MarkNodeUp", node, $"from {node.State}", $"heard at {node.HeardAt:O}"));
+            else if (node.IsUp && !node.HoldsKey)
+            {
+                lostNow.Add(node.NodeId);
+                commands.Add(NodeCommand("mark-node-lost", "MarkNodeLost", node, "no key", "holds no key"));
+            }
             else if (node.IsUp && !heard && trusted)
             {
                 lostNow.Add(node.NodeId);

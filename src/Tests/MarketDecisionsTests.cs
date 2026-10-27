@@ -40,6 +40,17 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void A_node_up_that_holds_no_key_is_lost_at_once_whatever_the_telemetry()
+    {
+        var retired = Of(nodes: [Node(key: false) with { Status = "retired" }]);
+        var lost = MarketDecisions.Decide(retired, Now, null, [], Rules).Single();
+        Assert.That((lost.Schema, lost.Data.ToJsonString(), lost.Why), Is.EqualTo(("mark-node-lost", """{"TenantId":"operator","Node":"lab-n-1"}""", "holds no key")));
+        Assert.That(lost.Id, Is.EqualTo(MarketDecisions.Decide(retired, Now.AddMinutes(1), Now, [], Rules).Single().Id), "the same command on a second look");
+        Assert.That(Schemas(Decide(Of([Placed()], [Node(key: false)]))), Is.EqualTo(new[] { "mark-node-lost", "fail-job" }), "a job on it fails on the same look");
+        Assert.That(Decide(Of(nodes: [Node(state: "lost", key: false)])), Is.Empty, "lost already");
+    }
+
+    [Test]
     public void No_node_is_lost_until_the_telemetry_has_been_current_for_the_whole_bound()
     {
         var silent = Of(nodes: [Node(heard: Now.AddMinutes(-5))]);
@@ -144,7 +155,7 @@ public class MarketDecisionsTests
     public void No_order_is_placed_on_a_node_that_is_not_up_holds_no_key_or_is_lost_now()
     {
         Assert.That(Decide(Of([Queued()], [Node(state: "registered", key: false)])), Is.Empty);
-        Assert.That(Decide(Of([Queued()], [Node(key: false)])), Is.Empty);
+        Assert.That(Schemas(Decide(Of([Queued()], [Node(key: false)]))), Is.EqualTo(new[] { "mark-node-lost" }), "up without a key: lost, never placed on");
         Assert.That(Schemas(Decide(Of([Queued()], [Node(heard: Now.AddMinutes(-5))]))), Is.EqualTo(new[] { "mark-node-lost" }));
     }
 
