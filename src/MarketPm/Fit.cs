@@ -29,12 +29,29 @@ public static class Fit
         || (node.HostMemoryBytes is { } pool ? pool - held >= hostMemoryBytes : hostMemoryBytes <= SilentNodeHostMemoryBytes);
 
     /// <summary>
-    /// Whether a device meets the floors a device is held to: its memory, and the compute API at the order's version or newer. The
-    /// host memory is the node's, checked by <see cref="GivesHostMemory"/>; the disk is not in the readings, so it is not checked.
+    /// Whether a node sells an order's size: one whose device memory floor is not below the floor of the smallest size the node sells
+    /// (its owner keeps a large card for the sizes it is worth). A node that named no smallest size sells every size.
+    /// </summary>
+    public static bool Sells(BoardNode node, long memoryBytes) => node.SmallestMemoryBytes is not { } smallest || memoryBytes >= smallest;
+
+    /// <summary>
+    /// How far short of an order's device memory floor a device may report and still meet it, in percent: what the driver and the
+    /// system reserve never keeps a card from its size (a 32 GB card reports 31.84 GiB, an 80 GB one 79 GiB; behavioralstate/spec#153),
+    /// and the menu keeps its round numbers. The same as Windlet.Api's Placement, which answers get-menu.
+    /// </summary>
+    public const int MemoryTolerancePercent = 3;
+
+    /// <summary>Whether a device's memory meets a floor: the floor less <see cref="MemoryTolerancePercent"/> or more.</summary>
+    public static bool MeetsMemory(long totalBytes, long floorBytes) => totalBytes * 100 >= floorBytes * (100 - MemoryTolerancePercent);
+
+    /// <summary>
+    /// Whether a device meets the floors a device is held to: its memory (<see cref="MeetsMemory"/>), and the compute API at the order's
+    /// version or newer. The host memory is the node's, checked by <see cref="GivesHostMemory"/>; the disk is not in the readings, so it
+    /// is not checked.
     /// </summary>
     public static bool Meets(JsonObject device, long memoryBytes, string computeApi, string? computeVersion)
     {
-        if (TotalMemory(device) < memoryBytes) return false;
+        if (!MeetsMemory(TotalMemory(device), memoryBytes)) return false;
         if (device["compute"] is not JsonArray apis) return false;
         return apis.OfType<JsonObject>().Any(c =>
             string.Equals(Board.Text(c, "api"), computeApi, StringComparison.OrdinalIgnoreCase)

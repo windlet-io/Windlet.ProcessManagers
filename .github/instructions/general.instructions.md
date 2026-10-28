@@ -29,7 +29,9 @@ repository's own that it holds every change to, and what its reviewer reads with
   unless the edge's pulse has been fresh, its readings queue live and its state aligned for the whole silence bound. A
   node up that holds no key (revoked or retired) is lost at once, whatever the telemetry: nothing can authenticate as it.
 - An order is placed on the smallest free device that meets its floors, whatever the node, ties in the board's order; it
-  spills onto a bigger device only when every smaller one that fits is taken.
+  spills onto a bigger device only when every smaller one that fits is taken. A device meets a memory floor 3% short of it
+  (`Fit.MemoryTolerancePercent`, the same as Windlet.Api's `Placement`, which answers get-menu): what the driver keeps never
+  takes a card off its size. A node takes no order below the smallest size its owner sells.
 - Decisions live in pure classes, the clock passed in (`MarketDecisions`, `MarketState`, `MarketTimes`, `TelemetryWatch`,
   `DispatchLedger`); the loop only moves bytes between the API, the subscriptions and them.
 - Its own host: a generic host with no web server, on the runtime image, one resident `BackgroundService` per process

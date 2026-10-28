@@ -105,6 +105,30 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void A_card_short_of_a_floor_only_by_what_its_driver_keeps_takes_that_size()
+    {
+        var rtx5090 = Node("n-1", devices: [Device("gpu-0", memory: 34190917632, version: "13.0")]);
+        var large = Queued(memory: 32 * Gb, version: "12.8");
+        Assert.That(Decide(Of([large], [rtx5090])).Single().Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-0"), "an RTX 5090 reports 31.84 GiB and is a large card");
+        var rtx4090 = Node("n-1", devices: [Device("gpu-0", memory: 25757220864, version: "12.8")]);
+        Assert.That(Decide(Of([Queued(memory: 24 * Gb, version: "12.8")], [rtx4090])), Has.Count.EqualTo(1), "a 24 GB card at 23.99 GiB is a medium one");
+        Assert.That(Decide(Of([large], [rtx4090])), Is.Empty, "and not a large one");
+        Assert.That(Decide(Of([large], [Node("n-1", devices: [Device("gpu-0", memory: 32 * Gb * 97 / 100 - 1, version: "13.0")])])), Is.Empty, "3% short is the most a device may be");
+    }
+
+    [Test]
+    public void A_node_whose_owner_set_a_smallest_size_takes_no_order_below_it()
+    {
+        var keptForLarge = Node("n-1", devices: [Device("gpu-0", memory: 34190917632, version: "13.0")]) with { SmallestMemoryBytes = 32 * Gb };
+        Assert.That(Decide(Of([Queued()], [keptForLarge])), Is.Empty, "a small order waits for another node");
+        Assert.That(Decide(Of([Queued(memory: 24 * Gb, version: "12.8")], [keptForLarge])), Is.Empty, "so does a medium one");
+        Assert.That(Decide(Of([Queued(memory: 32 * Gb, version: "12.8")], [keptForLarge])), Has.Count.EqualTo(1), "a large one is placed");
+        var anyNode = Node("n-2", devices: [Device("gpu-0", memory: 48 * Gb, version: "13.0")]);
+        Assert.That(Decide(Of([Queued()], [keptForLarge, anyNode])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-2"),
+            "the smaller card of the other node would lose to it otherwise, as the smallest that fits");
+    }
+
+    [Test]
     public void An_order_spills_onto_a_bigger_device_once_every_smaller_one_that_fits_is_taken()
     {
         var whole = Node("n-1", devices: [Device("gpu-0", memory: 80 * Gb, version: "12.8")]);

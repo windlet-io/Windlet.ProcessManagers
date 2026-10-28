@@ -105,13 +105,14 @@ public static class MarketDecisions
     /// <summary>
     /// The smallest free device that meets the order's floors, by its memory, on any node that can take it: a small order takes a
     /// MIG instance before a whole card, a larger one the closest card that holds it, and an order spills onto a bigger device only
-    /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order.
+    /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. A node whose smallest size
+    /// is larger than the order's takes none of it.
     /// </summary>
     private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding)
     {
         (BoardNode Node, string Device)? best = null;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;
