@@ -108,6 +108,23 @@ public class MarketStateTests
     }
 
     [Test]
+    public void A_node_registered_after_the_board_was_read_sells_no_size_below_the_smallest_its_readings_name()
+    {
+        var state = new MarketState();
+        state.Load(Of([], []), Now);
+        state.Apply(new MarketChange.NodeRegistered("n-1", "op", "lab-a"), Now);
+        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now, 32 * Gb, 32 * Gb)), Is.True);
+        var node = state.Snapshot(Pulse).Nodes.Single();
+        Assert.That((Fit.Sells(node, 8 * Gb), Fit.Sells(node, 32 * Gb)), Is.EqualTo((false, true)), "a small order never lands on the card its owner keeps for large");
+
+        state.Load(Of([], [Node(heard: Now.AddMinutes(-10))]), Now.AddSeconds(5));
+        Assert.That(state.Snapshot(Pulse).Nodes.Single().SmallestMemoryBytes, Is.EqualTo(32 * Gb), "a board behind the readings does not take it back");
+
+        state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now.AddSeconds(10), 32 * Gb));
+        Assert.That(state.Snapshot(Pulse).Nodes.Single().SmallestMemoryBytes, Is.Null, "restarted naming none: every size again");
+    }
+
+    [Test]
     public void A_board_behind_the_readings_queue_does_not_take_a_nodes_latest_readings_back()
     {
         var state = new MarketState();

@@ -142,8 +142,11 @@ public abstract record ReadingSignal
 {
     public sealed record Live : ReadingSignal;
 
-    /// <summary>A node's readings as the edge took them: its devices verbatim, when, and the host memory its jobs share (null when it said none).</summary>
-    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null) : ReadingSignal;
+    /// <summary>
+    /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share and the device memory floor
+    /// of the smallest size it sells (each null when it said none).
+    /// </summary>
+    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
     public sealed record Pulse(DateTime At) : ReadingSignal;
@@ -153,7 +156,7 @@ public abstract record ReadingSignal
 
     /// <summary>
     /// A message of the readings exchange (Windlet.Api's <c>RabbitMqReadingsBus</c>), by its type: a reading
-    /// <c>{ nodeId, devices, hostMemoryBytes?, receivedAt, ... }</c> or the edge's pulse <c>{ pulseAt }</c>; null for anything else.
+    /// <c>{ nodeId, devices, hostMemoryBytes?, smallestMemoryBytes?, receivedAt, ... }</c> or the edge's pulse <c>{ pulseAt }</c>; null for anything else.
     /// </summary>
     public static ReadingSignal? Read(string? type, ReadOnlySpan<byte> body)
     {
@@ -165,7 +168,8 @@ public abstract record ReadingSignal
             if (type is null or ReadingsType)
                 return Board.Text(o, "nodeId") is { } node && o["devices"] is JsonArray devices && Time(o, "receivedAt") is { } received
                     ? new Reading(node, (JsonArray)devices.DeepClone(), received,
-                        o["hostMemoryBytes"] is JsonValue host && host.TryGetValue<long>(out var bytes) ? bytes : null)
+                        o["hostMemoryBytes"] is JsonValue host && host.TryGetValue<long>(out var bytes) ? bytes : null,
+                        o["smallestMemoryBytes"] is JsonValue smallest && smallest.TryGetValue<long>(out var floor) ? floor : null)
                     : null;
             return null;
         }
