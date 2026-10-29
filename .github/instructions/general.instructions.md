@@ -20,7 +20,8 @@ repository's own that it holds every change to, and what its reviewer reads with
   since the confirmation folded onto it, and once more a little later in place of the first, the same folded onto it. Until aligned after that confirmation
   it decides nothing, so nothing that happened while it was down or not subscribed is lost. A readings queue that drops
   reads nothing: it breaks the trust in a node's silence instead. Every fold is a set, never a toggle.
-- The clock wakes it only where a bound passes with nothing in between (`MarketTimes`), or a command held lapses.
+- The clock wakes it only where a bound passes with nothing in between (`MarketTimes`: a silence, a wait, a deadline, a grace, a placed order's `storage.input_seconds`, a pending output's `storage.output_seconds`, both read off the board's `settings`), or a command held lapses.
+- Placement keeps a node's room for disks: its readings' `freeDiskBytes` less the disks of the orders placed on it and of the outputs not yet stored or failed (`MarketState` keeps those from `OutputsStoredV1`/`OutputFailedV1`; an order taken before disks, with no `DiskBytes`, expects no output); a node that says none is not checked.
 - Every command's id is made from what it is for, and the component guards it on its own stream, so a second send never
   makes a second placement or stop. A send that fails is logged and counted, and tried again once the retry window
   passes. There is no dead-letter path. What was sent is not sent again within the resend window, and what it holds in

@@ -11,15 +11,15 @@ commands on each account's route, naming itself as who each is for (`X-On-Behalf
 
 - **The market's events**, on a LIVE KurrentDB subscription from the end of `$all`, filtered on the server to
   `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event type, each read into what it
-  changes: `JobQueuedV1` and `JobQueuedV2` (which adds the size's host memory floor), `JobPlacedV1`, `JobStoppingV1`, `JobFailedV1`, `JobStoppedV1`, the `NodeFactReportedV1` facts
+  changes: `JobQueuedV1`, `JobQueuedV2` (which adds the size's host memory floor) and `JobQueuedV3` (which adds the disk), `JobPlacedV1` and `JobPlacedV2` (when and with what disk), `OutputsStoredV1` and `OutputFailedV1` (an output settled), `JobStoppingV1`, `JobFailedV1`, `JobStoppedV1`, the `NodeFactReportedV1` facts
   `JobStarted`, `JobFinished`, `JobFailed` and `JobStopped`, `NodeRegisteredV1`, `NodeStateChangedV1`, `NodeKeyReplacedV1`,
   `NodeKeyRevokedV1`, a fleet node's `NodeOnboardingStartedV1`, `NodeOnboardedV1`, `NodeOpenedV1`, `NodeClosedV1` and
   `NodeRetiredV1`, and a deleted stream; everything else is ignored).
 - **The nodes' readings and the edge's pulse**, on a queue of its own on Windlet.Api's `windlet-readings` fan-out exchange
   (`RabbitMqReadings`: server-named, exclusive, deleted with the connection). A reading is when a node was last heard, its
-  devices and the host memory its jobs share; the pulse (`EdgePulse`, every `EdgePulseSeconds` of Windlet.Api's) says the edge is up and takes readings.
+  devices, the host memory its jobs share and its free disk (`freeDiskBytes`); the pulse (`EdgePulse`, every `EdgePulseSeconds` of Windlet.Api's) says the edge is up and takes readings.
 - **The clock**, only where a bound passes with nothing in between (`MarketTimes`: a silence, a queued order's wait, a
-  job's deadline, a stop's grace), and when a command held lapses.
+  job's deadline, a stop's grace, a placed order's `storage.input_seconds`, a pending output's `storage.output_seconds`), and when a command held lapses.
 
 `get-market-board` on the platform's tenant is read only to align: `AlignSettleSeconds` after the store subscription is confirmed
 (on start, and after a drop, so what happened while it was not subscribed is on the board), with every event and reading

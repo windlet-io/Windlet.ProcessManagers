@@ -190,4 +190,22 @@ public class MarketStateTests
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
         Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));
     }
+
+    [Test]
+    public void A_deleted_order_takes_its_pending_output_with_it_and_an_order_without_a_disk_expects_none()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node()]), Now);
+        state.Apply(new MarketChange.OrderQueued(Queued() with { DiskBytes = 1 }), Now);
+        state.Apply(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now), Now);
+        state.Apply(new MarketChange.OrderStarted("o-1", Now), Now);
+        state.Apply(new MarketChange.OrderEnded("o-1", true), Now);
+        Assert.That(state.Apply(new MarketChange.Deleted("o-1", null), Now), Is.True);
+        Assert.That(state.Snapshot(Pulse).Outputs, Is.Empty);
+
+        state.Apply(new MarketChange.OrderQueued(Queued("o-2")), Now);
+        state.Apply(new MarketChange.OrderStarted("o-2", Now), Now);
+        state.Apply(new MarketChange.OrderEnded("o-2", true), Now);
+        Assert.That(state.Snapshot(Pulse).Outputs, Is.Empty, "taken before disks: no output");
+    }
 }

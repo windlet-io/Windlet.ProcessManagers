@@ -22,6 +22,7 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// revoked): lost at once, since nothing it sends is heard any more. A node up and unheard past the bound: lost, but only
 /// once the readings have been trusted (the edge's pulse fresh, the readings queue live, the state aligned) for the whole bound,
 /// so an outage of the edge or of the queue, or a start, never loses a node that was talking.</item>
+/// <item>A placed order not started past the board's storage.input_seconds: failed, inputs-not-fetched. An output pending past storage.output_seconds: fail-job-output. A queued order is placed only where the node's free disk, less the disks it keeps, holds its disk.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
 /// <item>A queued order, oldest first: placed on the smallest free device that meets its floors (a bigger one only once every smaller one that fits is taken), of a node that is up, holds a key,

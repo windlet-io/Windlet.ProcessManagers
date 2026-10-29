@@ -49,8 +49,7 @@ public static class Fit
 
     /// <summary>
     /// Whether a device meets the floors a device is held to: its memory (<see cref="MeetsMemory"/>), and the compute API at the order's
-    /// version or newer. The host memory is the node's, checked by <see cref="GivesHostMemory"/>; the disk is not in the readings, so it
-    /// is not checked.
+    /// version or newer. The host memory is the node's, checked by <see cref="GivesHostMemory"/>; the disk is the node's free disk, checked by <see cref="HasDisk"/>.
     /// </summary>
     public static bool Meets(JsonObject device, long memoryBytes, string computeApi, string? computeVersion)
     {

@@ -65,7 +65,7 @@ public sealed class MarketState
                 return Change(s.Order, o => o with { StoppingSince = s.Since });
             case MarketChange.OrderEnded e:
                 Gone(e.Order, now);
-                if (e.ExpectsOutput && _orders.TryGetValue(e.Order, out var ended) && ended.StartedAt is not null && !_gone.ContainsKey(OutputKey(e.Order)))
+                if (e.ExpectsOutput && _orders.TryGetValue(e.Order, out var ended) && ended.StartedAt is not null && ended.DiskBytes is not null && !_gone.ContainsKey(OutputKey(e.Order)))
                     _outputs[e.Order] = new BoardOutput(e.Order, ended.TenantId, now, ended.NodeId, ended.DiskBytes);
                 return _orders.Remove(e.Order);
             case MarketChange.OutputSettled s:
@@ -91,7 +91,7 @@ public sealed class MarketState
                 return _nodes.TryGetValue(s.NodeId, out var moved) && Set(moved with { Status = s.Status, HoldsKey = s.Holds ?? moved.HoldsKey });
             case MarketChange.Deleted d:
                 var gone = false;
-                if (d.Order is { } order) { Gone(order, now); gone |= _orders.Remove(order); }
+                if (d.Order is { } order) { Gone(order, now); gone |= _orders.Remove(order); gone |= _outputs.Remove(order); }
                 if (d.NodeId is { } node) { Gone(node, now); gone |= _nodes.Remove(node); }
                 return gone;
             default:
