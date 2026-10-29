@@ -297,7 +297,7 @@ public class MarketDecisionsTests
         var pending = new BoardOutput("o-0", "buyer", Now.AddSeconds(-7201), "n-1", 100 * Gb);
         var failed = Decide(Of() with { Outputs = [pending] }).Single();
         Assert.That((failed.Schema, failed.Type, failed.TenantId), Is.EqualTo(("fail-job-output", "FailJobOutput", "buyer")));
-        Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-0","TenantId":"buyer","Reason":"its output was not uploaded within storage.output_seconds"}"""));
+        Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"Order":"o-0","TenantId":"buyer","Reason":"its output was not uploaded within storage.output_seconds"}"""));
         Assert.That(Decide(Of() with { Outputs = [pending with { EndedAt = Now.AddSeconds(-7200) }] }), Is.Empty);
         Assert.That(Decide(Of() with { Outputs = [pending], OutputSeconds = 14400 }), Is.Empty);
     }

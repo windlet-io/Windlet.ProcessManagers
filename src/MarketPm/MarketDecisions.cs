@@ -8,7 +8,7 @@ public sealed record MarketRules(TimeSpan NodeSilence, TimeSpan StopGrace, TimeS
 /// <summary>One command of the market, sent through the platform API on the account's route; its id is what it is for.</summary>
 public sealed record MarketCommand(string Schema, string Type, string TenantId, string Id, JsonObject Data, string Why)
 {
-    public string? Order => Data["CorrelationId"]?.GetValue<string>();
+    public string? Order => (Data["CorrelationId"] ?? Data["Order"])?.GetValue<string>();
 }
 
 /// <summary>A placement sent and not yet on the board: its device stays held and its order is not placed again.</summary>
@@ -118,7 +118,7 @@ public static class MarketDecisions
         foreach (var output in board.Outputs ?? [])
             if (now - output.EndedAt > outputWait)
                 commands.Add(new("fail-job-output", "FailJobOutput", output.TenantId, DeterministicId.V5($"market-pm|fail-job-output|{output.Order}|"),
-                    new JsonObject { ["CorrelationId"] = output.Order, ["TenantId"] = output.TenantId, ["Reason"] = OutputNotUploadedReason },
+                    new JsonObject { ["Order"] = output.Order, ["TenantId"] = output.TenantId, ["Reason"] = OutputNotUploadedReason },
                     $"ended at {output.EndedAt:O}, not stored in {outputWait.TotalSeconds}s"));
         return commands;
     }
