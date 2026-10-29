@@ -22,6 +22,8 @@ public sealed class MarketState
     private readonly Dictionary<string, BoardOrder> _orders = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BoardNode> _nodes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _gone = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BoardOutput> _outputs = new(StringComparer.Ordinal);
+    private int? _inputSeconds, _outputSeconds;
 
     public int Orders => _orders.Count;
     public int Nodes => _nodes.Count;
@@ -36,10 +38,14 @@ public sealed class MarketState
         var heard = _nodes.Values.Where(n => n.HeardAt is not null).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         _orders.Clear();
         _nodes.Clear();
+        _outputs.Clear();
+        foreach (var output in (board.Outputs ?? []).Where(o => !_gone.ContainsKey(OutputKey(o.Order)))) _outputs[output.Order] = output;
+        _inputSeconds = board.InputSeconds;
+        _outputSeconds = board.OutputSeconds;
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
             _nodes[node.NodeId] = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
-                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, SmallestMemoryBytes = was.SmallestMemoryBytes }
+                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, SmallestMemoryBytes = was.SmallestMemoryBytes, FreeDiskBytes = was.FreeDiskBytes }
                 : node;
     }
 
@@ -52,14 +58,20 @@ public sealed class MarketState
                 if (_gone.ContainsKey(q.Order.Order)) return false;
                 return _orders.TryAdd(q.Order.Order, q.Order);
             case MarketChange.OrderPlaced p:
-                return Change(p.Order, o => o with { NodeId = p.NodeId, Device = p.Device });
+                return Change(p.Order, o => o with { NodeId = p.NodeId, Device = p.Device, PlacedAt = p.At ?? o.PlacedAt, DiskBytes = p.DiskBytes ?? o.DiskBytes });
             case MarketChange.OrderStarted s:
                 return Change(s.Order, o => o.StartedAt is null ? o with { StartedAt = s.At } : o);
             case MarketChange.OrderStopping s:
                 return Change(s.Order, o => o with { StoppingSince = s.Since });
             case MarketChange.OrderEnded e:
                 Gone(e.Order, now);
+                if (e.ExpectsOutput && _orders.TryGetValue(e.Order, out var ended) && ended.StartedAt is not null && !_gone.ContainsKey(OutputKey(e.Order)))
+                    _outputs[e.Order] = new BoardOutput(e.Order, ended.TenantId, now, ended.NodeId, ended.DiskBytes);
                 return _orders.Remove(e.Order);
+            case MarketChange.OutputSettled s:
+                if (_gone.ContainsKey(OutputKey(s.Order))) return false;
+                _gone[OutputKey(s.Order)] = now;
+                return _outputs.Remove(s.Order);
             case MarketChange.NodeRegistered r:
                 if (_nodes.TryGetValue(r.NodeId, out var known))
                     return Set(known with { TenantId = r.TenantId, Name = r.Name, HoldsKey = true });
@@ -95,13 +107,16 @@ public sealed class MarketState
     {
         if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
         if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
-        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, SmallestMemoryBytes = reading.SmallestMemoryBytes };
+        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, SmallestMemoryBytes = reading.SmallestMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes };
         return true;
     }
 
     /// <summary>The board to decide on: every live order, oldest first, and every node.</summary>
     public Board Snapshot(TelemetryPulse pulse) =>
-        new(_orders.Values.OrderBy(o => o.QueuedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _nodes.Values.ToList(), pulse);
+        new(_orders.Values.OrderBy(o => o.QueuedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _nodes.Values.ToList(), pulse,
+            _outputs.Values.OrderBy(o => o.EndedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _inputSeconds, _outputSeconds);
+
+    private static string OutputKey(string order) => $"output|{order}";
 
     private void Gone(string id, DateTime now)
     {

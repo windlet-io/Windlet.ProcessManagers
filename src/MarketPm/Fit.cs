@@ -28,6 +28,9 @@ public static class Fit
         hostMemoryBytes is not > 0
         || (node.HostMemoryBytes is { } pool ? pool - held >= hostMemoryBytes : hostMemoryBytes <= SilentNodeHostMemoryBytes);
 
+    public static bool HasDisk(BoardNode node, long? diskBytes, long held = 0) =>
+        diskBytes is not > 0 || node.FreeDiskBytes is not { } free || free - held >= diskBytes;
+
     /// <summary>
     /// Whether a node sells an order's size: one whose device memory floor is not below the floor of the smallest size the node sells
     /// (its owner keeps a large card for the sizes it is worth). A node that named no smallest size sells every size.

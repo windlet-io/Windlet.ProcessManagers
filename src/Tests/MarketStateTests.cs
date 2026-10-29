@@ -139,4 +139,55 @@ public class MarketStateTests
         state.Load(Of([], [Node(heard: Now.AddSeconds(3))]), Now.AddSeconds(5));
         Assert.That(state.Snapshot(Pulse).Nodes.Single().HeardAt, Is.EqualTo(Now.AddSeconds(3)), "a board ahead is the board's");
     }
+
+    [Test]
+    public void An_order_that_started_and_ended_waits_for_its_output_until_it_is_stored_or_failed()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node()]), Now);
+        state.Apply(new MarketChange.OrderQueued(Queued() with { DiskBytes = 100 * Gb }), Now);
+        state.Apply(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now), Now);
+        state.Apply(new MarketChange.OrderStarted("o-1", Now), Now);
+        Assert.That(state.Apply(new MarketChange.OrderEnded("o-1", true), Now.AddMinutes(1)), Is.True);
+
+        var pending = state.Snapshot(Pulse).Outputs!.Single();
+        Assert.That((pending.Order, pending.TenantId, pending.EndedAt, pending.NodeId, pending.DiskBytes), Is.EqualTo(("o-1", "buyer", Now.AddMinutes(1), (string?)"n-1", (long?)100 * Gb)));
+
+        Assert.That(state.Apply(new MarketChange.OutputSettled("o-1"), Now.AddMinutes(2)), Is.True);
+        Assert.That(state.Apply(new MarketChange.OutputSettled("o-1"), Now.AddMinutes(2)), Is.False);
+        Assert.That(state.Snapshot(Pulse).Outputs, Is.Empty);
+    }
+
+    [Test]
+    public void An_order_that_never_started_or_failed_has_no_output_and_a_late_board_does_not_bring_a_settled_one_back()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node()]), Now);
+        state.Apply(new MarketChange.OrderQueued(Queued()), Now);
+        state.Apply(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now), Now);
+        state.Apply(new MarketChange.OrderEnded("o-1", true), Now);
+        Assert.That(state.Snapshot(Pulse).Outputs, Is.Empty, "it never started");
+
+        state.Apply(new MarketChange.OrderQueued(Queued("o-2")), Now);
+        state.Apply(new MarketChange.OrderStarted("o-2", Now), Now);
+        state.Apply(new MarketChange.OrderEnded("o-2", true), Now);
+        state.Apply(new MarketChange.OutputSettled("o-2"), Now);
+        state.Load(Of([], [Node()]) with { Outputs = [new BoardOutput("o-2", "buyer", Now, "n-1", null)] }, Now.AddSeconds(5));
+        Assert.That(state.Snapshot(Pulse).Outputs, Is.Empty);
+    }
+
+    [Test]
+    public void The_board_carries_the_outputs_pending_the_storage_waits_and_each_nodes_free_disk()
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(BoardJson())!.AsObject();
+        json["outputs"] = new JsonArray(new JsonObject { ["order"] = "o-9", ["tenant_id"] = "buyer", ["ended_at"] = "2026-10-24T07:00:00Z", ["node_id"] = "n-1", ["disk_bytes"] = 100 * Gb });
+        json["settings"] = new JsonObject { ["storage_input_seconds"] = 1800, ["storage_output_seconds"] = 3600 };
+        json["orders"]![0]!["disk_bytes"] = 50 * Gb;
+        json["orders"]![0]!["placed_at"] = "2026-10-24T07:59:55Z";
+        json["nodes"]![0]!["free_disk_bytes"] = 400 * Gb;
+        var board = Board.Parse(json.ToJsonString(), out _)!;
+        Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
+        Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
+        Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));
+    }
 }

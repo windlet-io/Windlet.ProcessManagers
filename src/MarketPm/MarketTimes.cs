@@ -35,7 +35,11 @@ public static class MarketTimes
                 Due(stopping + rules.StopGrace + Past);
             else if (order.StartedAt is { } started && order.DeadlineSeconds is { } deadline)
                 Due(started + TimeSpan.FromSeconds(deadline) + Past);
+            if (order.Placed && order.StartedAt is null && order.StoppingSince is null && order.PlacedAt is { } placedAt)
+                Due(placedAt + TimeSpan.FromSeconds(board.InputSeconds ?? MarketDecisions.DefaultInputSeconds) + Past);
         }
+        foreach (var output in board.Outputs ?? [])
+            Due(output.EndedAt + TimeSpan.FromSeconds(board.OutputSeconds ?? MarketDecisions.DefaultOutputSeconds) + Past);
         return next;
     }
 }

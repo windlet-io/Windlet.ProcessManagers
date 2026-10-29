@@ -246,4 +246,59 @@ public class MarketDecisionsTests
     [TestCase("12.x", "12", false)]
     public void A_version_is_compared_part_by_part(string? offered, string? wanted, bool atLeast) =>
         Assert.That(Fit.VersionAtLeast(offered, wanted), Is.EqualTo(atLeast));
+
+    private static BoardOrder QueuedDisk(string id, long disk) => Queued(id) with { DiskBytes = disk };
+
+    [Test]
+    public void An_order_with_a_disk_is_placed_only_where_the_nodes_free_disk_less_the_disks_it_keeps_holds_it()
+    {
+        var node = Node() with { FreeDiskBytes = 150 * Gb };
+        Assert.That(Schemas(Decide(Of([QueuedDisk("o-1", 100 * Gb)], [node]))), Is.EqualTo(new[] { "place-job" }));
+        Assert.That(Decide(Of([QueuedDisk("o-1", 200 * Gb)], [node])), Is.Empty, "more than the node has free");
+
+        var keeping = Placed("o-0", device: "gpu-1", started: Now.AddMinutes(-1)) with { DiskBytes = 100 * Gb };
+        var twoDevices = Node(devices: [Device("gpu-0"), Device("gpu-1", busy: true)]) with { FreeDiskBytes = 150 * Gb };
+        Assert.That(Decide(Of([keeping, QueuedDisk("o-1", 100 * Gb)], [twoDevices])), Is.Empty, "a running order keeps its disk");
+        Assert.That(Decide(Of([QueuedDisk("o-1", 40 * Gb)], [twoDevices])).Single().Schema, Is.EqualTo("place-job"));
+    }
+
+    [Test]
+    public void The_disk_of_an_ended_order_is_kept_until_its_output_is_stored_or_failed()
+    {
+        var node = Node() with { FreeDiskBytes = 150 * Gb };
+        var pending = new BoardOutput("o-0", "buyer", Now.AddMinutes(-1), "n-1", 100 * Gb);
+        var board = Of([QueuedDisk("o-1", 100 * Gb)], [node]) with { Outputs = [pending] };
+        Assert.That(Decide(board), Is.Empty);
+        Assert.That(Schemas(Decide(Of([QueuedDisk("o-1", 100 * Gb)], [node]))), Is.EqualTo(new[] { "place-job" }), "once settled it is free again");
+    }
+
+    [Test]
+    public void A_node_that_reports_no_free_disk_and_an_order_with_no_disk_are_not_checked()
+    {
+        Assert.That(Schemas(Decide(Of([QueuedDisk("o-1", 900 * Gb)], [Node()]))), Is.EqualTo(new[] { "place-job" }));
+        Assert.That(Schemas(Decide(Of([Queued()], [Node() with { FreeDiskBytes = 1 }]))), Is.EqualTo(new[] { "place-job" }));
+    }
+
+    [Test]
+    public void A_placed_order_not_started_past_the_fetch_bound_is_failed_once_and_a_started_one_is_not()
+    {
+        var late = Placed(started: null) with { PlacedAt = Now.AddSeconds(-3601) };
+        var failed = Decide(Of([late], [Node()])).Single();
+        Assert.That((failed.Schema, failed.Data["Why"]!.GetValue<string>()), Is.EqualTo(("fail-job", "inputs-not-fetched")));
+        Assert.That(failed.Id, Is.EqualTo(Decide(Of([late], [Node()])).Single().Id));
+        Assert.That(Decide(Of([late with { PlacedAt = Now.AddSeconds(-3600) }], [Node()])), Is.Empty, "at the bound, not past it");
+        Assert.That(Decide(Of([late with { StartedAt = Now.AddMinutes(-5) }], [Node()])), Is.Empty);
+        Assert.That(Decide(Of([late with { PlacedAt = Now.AddSeconds(-3601) }], [Node()]) with { InputSeconds = 7200 }), Is.Empty, "the platform setting's bound");
+    }
+
+    [Test]
+    public void An_output_pending_past_its_bound_is_failed_with_the_reason_once()
+    {
+        var pending = new BoardOutput("o-0", "buyer", Now.AddSeconds(-7201), "n-1", 100 * Gb);
+        var failed = Decide(Of() with { Outputs = [pending] }).Single();
+        Assert.That((failed.Schema, failed.Type, failed.TenantId), Is.EqualTo(("fail-job-output", "FailJobOutput", "buyer")));
+        Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-0","TenantId":"buyer","Reason":"its output was not uploaded within storage.output_seconds"}"""));
+        Assert.That(Decide(Of() with { Outputs = [pending with { EndedAt = Now.AddSeconds(-7200) }] }), Is.Empty);
+        Assert.That(Decide(Of() with { Outputs = [pending], OutputSeconds = 14400 }), Is.Empty);
+    }
 }

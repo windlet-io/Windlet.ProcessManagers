@@ -34,6 +34,10 @@ public static class MarketDecisions
 {
     public const string NodeLost = "node-lost";
     public const string NoNodeInTime = "no-node-in-time";
+    public const string InputsNotFetched = "inputs-not-fetched";
+    public const int DefaultInputSeconds = 3600;
+    public const int DefaultOutputSeconds = 7200;
+    public const string OutputNotUploadedReason = "its output was not uploaded within storage.output_seconds";
 
     public static IReadOnlyList<MarketCommand> Decide(Board board, DateTime now, DateTime? telemetryCurrentSince, IReadOnlyCollection<Placement> inFlight, MarketRules rules)
     {
@@ -69,6 +73,15 @@ public static class MarketDecisions
         foreach (var o in board.Orders.Where(o => o.Placed && o.NodeId is not null)) Hold(o.NodeId!, o.HostMemoryBytes ?? 0);
         var placed = board.Orders.Where(o => o.Placed).Select(o => o.Order).ToHashSet(StringComparer.Ordinal);
         foreach (var p in inFlight.Where(p => !placed.Contains(p.Order))) Hold(p.NodeId, floors.GetValueOrDefault(p.Order));
+        var disks = new Dictionary<string, long>(StringComparer.Ordinal);
+        void HoldDisk(string nodeId, long bytes) => disks[nodeId] = disks.GetValueOrDefault(nodeId) + bytes;
+        foreach (var o in board.Orders.Where(o => o.Placed)) HoldDisk(o.NodeId!, o.DiskBytes ?? 0);
+        foreach (var output in board.Outputs ?? []) if (output.NodeId is { } outputNode) HoldDisk(outputNode, output.DiskBytes ?? 0);
+        var diskOf = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var o in board.Orders) diskOf.TryAdd(o.Order, o.DiskBytes ?? 0);
+        foreach (var p in inFlight.Where(p => !placed.Contains(p.Order))) HoldDisk(p.NodeId, diskOf.GetValueOrDefault(p.Order));
+        var inputWait = TimeSpan.FromSeconds(board.InputSeconds ?? DefaultInputSeconds);
+        var outputWait = TimeSpan.FromSeconds(board.OutputSeconds ?? DefaultOutputSeconds);
 
         foreach (var order in board.Orders)
         {
@@ -83,14 +96,17 @@ public static class MarketDecisions
                 }
                 else if (order.StartedAt is { } started && order.DeadlineSeconds is { } deadline && now - started > TimeSpan.FromSeconds(deadline))
                     commands.Add(OrderCommand("stop-overdue-job", "StopOverdueJob", order, null, $"started at {started:O}, deadline {deadline}s"));
+                else if (order.StartedAt is null && order.PlacedAt is { } placedAt && now - placedAt > inputWait)
+                    commands.Add(OrderCommand("fail-job", "FailJob", order, InputsNotFetched, $"placed at {placedAt:O}, not started in {inputWait.TotalSeconds}s", ("Why", InputsNotFetched)));
                 continue;
             }
             if (placing.Contains(order.Order)) continue;
 
-            if (FreeDevice(order, up.Values, held, holding) is { } free)
+            if (FreeDevice(order, up.Values, held, holding, disks) is { } free)
             {
                 held.Add((free.Node.NodeId, free.Device));
                 Hold(free.Node.NodeId, order.HostMemoryBytes ?? 0);
+                HoldDisk(free.Node.NodeId, order.DiskBytes ?? 0);
                 commands.Add(OrderCommand("place-job", "PlaceJob", order, $"{free.Node.NodeId}|{free.Device}", $"on {free.Node.Name} of {free.Node.TenantId}, {free.Device}",
                     ("NodeId", free.Node.NodeId), ("Node", free.Node.Name), ("NodeTenantId", free.Node.TenantId), ("Device", free.Device)));
                 continue;
@@ -99,6 +115,11 @@ public static class MarketDecisions
             if (now - order.QueuedAt >= wait)
                 commands.Add(OrderCommand("fail-job", "FailJob", order, NoNodeInTime, $"queued at {order.QueuedAt:O}, no node in {wait.TotalSeconds}s", ("Why", NoNodeInTime)));
         }
+        foreach (var output in board.Outputs ?? [])
+            if (now - output.EndedAt > outputWait)
+                commands.Add(new("fail-job-output", "FailJobOutput", output.TenantId, DeterministicId.V5($"market-pm|fail-job-output|{output.Order}|"),
+                    new JsonObject { ["CorrelationId"] = output.Order, ["TenantId"] = output.TenantId, ["Reason"] = OutputNotUploadedReason },
+                    $"ended at {output.EndedAt:O}, not stored in {outputWait.TotalSeconds}s"));
         return commands;
     }
 
@@ -108,11 +129,12 @@ public static class MarketDecisions
     /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. A node whose smallest size
     /// is larger than the order's takes none of it.
     /// </summary>
-    private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding)
+    private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
+        IReadOnlyDictionary<string, long> disks)
     {
         (BoardNode Node, string Device)? best = null;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

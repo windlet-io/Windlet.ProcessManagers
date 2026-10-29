@@ -8,10 +8,11 @@ namespace Windlet.ProcessManagers.MarketPm;
 public abstract record MarketChange
 {
     public sealed record OrderQueued(BoardOrder Order) : MarketChange;
-    public sealed record OrderPlaced(string Order, string NodeId, string Device) : MarketChange;
+    public sealed record OrderPlaced(string Order, string NodeId, string Device, DateTime? At = null, long? DiskBytes = null) : MarketChange;
     public sealed record OrderStarted(string Order, DateTime At) : MarketChange;
     public sealed record OrderStopping(string Order, DateTime Since) : MarketChange;
-    public sealed record OrderEnded(string Order) : MarketChange;
+    public sealed record OrderEnded(string Order, bool ExpectsOutput = false) : MarketChange;
+    public sealed record OutputSettled(string Order) : MarketChange;
     public sealed record NodeRegistered(string NodeId, string TenantId, string Name) : MarketChange;
     public sealed record NodeState(string NodeId, string State) : MarketChange;
     public sealed record NodeKey(string NodeId, bool Holds) : MarketChange;
@@ -43,13 +44,18 @@ public static class MarketEvents
     {
         ["JobQueuedV1"] = Queued,
         ["JobQueuedV2"] = Queued,
-        ["JobPlacedV1"] = (id, _, d, _) => Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device) : null,
+        ["JobQueuedV3"] = Queued,
+        ["JobPlacedV1"] = Placed,
+        ["JobPlacedV2"] = Placed,
+        ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
+        ["OutputFailedV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["JobStoppingV1"] = (id, _, d, applies) => new MarketChange.OrderStopping(id, At(d, "AskedAt", applies)),
         ["JobFailedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id),
-        ["JobStoppedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id),
+        ["JobStoppedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id, true),
         ["NodeFactReportedV1"] = (id, _, d, applies) => Text(d, "FactType") switch
         {
             "JobStarted" => new MarketChange.OrderStarted(id, At(d, "ReportedAt", applies)),
+            "JobFinished" or "JobStopped" => new MarketChange.OrderEnded(id, true),
             { } fact when EndingFacts.Contains(fact) => new MarketChange.OrderEnded(id),
             _ => null
         },
@@ -71,7 +77,10 @@ public static class MarketEvents
     /// <summary>An order taken, with its floors; the host memory one is on the second version alone, and only when its size has one.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
-        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes")));
+        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes")));
+
+    private static MarketChange? Placed(string id, string? tenant, JsonElement d, DateTime applies) =>
+        Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;
 
     /// <summary>What an event changes, or null for one market-pm ignores or cannot read.</summary>
     public static MarketChange? Read(string eventType, string stream, ReadOnlySpan<byte> data, ReadOnlySpan<byte> metadata)
@@ -146,7 +155,7 @@ public abstract record ReadingSignal
     /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share and the device memory floor
     /// of the smallest size it sells (each null when it said none).
     /// </summary>
-    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null) : ReadingSignal;
+    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null, long? FreeDiskBytes = null) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
     public sealed record Pulse(DateTime At) : ReadingSignal;
@@ -169,7 +178,8 @@ public abstract record ReadingSignal
                 return Board.Text(o, "nodeId") is { } node && o["devices"] is JsonArray devices && Time(o, "receivedAt") is { } received
                     ? new Reading(node, (JsonArray)devices.DeepClone(), received,
                         o["hostMemoryBytes"] is JsonValue host && host.TryGetValue<long>(out var bytes) ? bytes : null,
-                        o["smallestMemoryBytes"] is JsonValue smallest && smallest.TryGetValue<long>(out var floor) ? floor : null)
+                        o["smallestMemoryBytes"] is JsonValue smallest && smallest.TryGetValue<long>(out var floor) ? floor : null,
+                        o["freeDiskBytes"] is JsonValue free && free.TryGetValue<long>(out var disk) ? disk : null)
                     : null;
             return null;
         }

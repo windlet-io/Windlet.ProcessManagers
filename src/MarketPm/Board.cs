@@ -10,7 +10,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// </summary>
 public sealed record BoardOrder(
     string Order, string TenantId, DateTime QueuedAt, int? DeadlineSeconds, long MemoryBytes, string ComputeApi, string? ComputeVersion,
-    string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null)
+    string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null, long? DiskBytes = null, DateTime? PlacedAt = null)
 {
     public bool Placed => NodeId is not null;
 }
@@ -22,7 +22,7 @@ public sealed record BoardOrder(
 /// the smallest size it sells (null when its readings named none: every size).
 /// </summary>
 public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null,
-    string? Status = null, long? SmallestMemoryBytes = null)
+    string? Status = null, long? SmallestMemoryBytes = null, long? FreeDiskBytes = null)
 {
     public const string Up = "up";
     public const string Open = "open";
@@ -38,7 +38,10 @@ public sealed record BoardNode(string NodeId, string TenantId, string Name, stri
 public sealed record TelemetryPulse(DateTime? PulseAt, bool CaughtUp);
 
 /// <summary>What market-pm reads when it aligns (Windlet.Api's get-market-board), and what it decides on: every live order, oldest first, every node and the pulse.</summary>
-public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<BoardNode> Nodes, TelemetryPulse Telemetry)
+public sealed record BoardOutput(string Order, string TenantId, DateTime EndedAt, string? NodeId, long? DiskBytes);
+
+public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<BoardNode> Nodes, TelemetryPulse Telemetry, IReadOnlyList<BoardOutput>? Outputs = null,
+    int? InputSeconds = null, int? OutputSeconds = null)
 {
     /// <summary>The board, or null with the reason when the answer is not one: nothing is decided on half a board.</summary>
     public static Board? Parse(string json, out string? why)
@@ -54,7 +57,10 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
             var board = new Board(
                 orders.Select(o => ToOrder(o as JsonObject ?? throw new FormatException("an order is not an object"))).ToList(),
                 nodes.Select(n => ToNode(n as JsonObject ?? throw new FormatException("a node is not an object"))).ToList(),
-                new TelemetryPulse(Date(telemetry, "pulse_at"), Value<bool>(telemetry, "caught_up") ?? false));
+                new TelemetryPulse(Date(telemetry, "pulse_at"), Value<bool>(telemetry, "caught_up") ?? false),
+                root["outputs"] is JsonArray outputs ? outputs.Select(o => ToOutput(o as JsonObject ?? throw new FormatException("an output is not an object"))).ToList() : null,
+                root["settings"] is JsonObject settings ? Value<int>(settings, "storage_input_seconds") : null,
+                root["settings"] is JsonObject waits ? Value<int>(waits, "storage_output_seconds") : null);
             why = null;
             return board;
         }
@@ -68,12 +74,15 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
     private static BoardOrder ToOrder(JsonObject o) => new(
         Required(o, "order"), Required(o, "tenant_id"), Date(o, "queued_at") ?? throw new FormatException("an order has no queued_at"),
         Value<int>(o, "deadline_seconds"), Value<long>(o, "memory_bytes") ?? 0, Text(o, "compute_api") ?? string.Empty, Text(o, "compute_version"),
-        Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"), Value<long>(o, "host_memory_bytes"));
+        Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"), Value<long>(o, "host_memory_bytes"), Value<long>(o, "disk_bytes"), Date(o, "placed_at"));
+
+    private static BoardOutput ToOutput(JsonObject o) => new(
+        Required(o, "order"), Required(o, "tenant_id"), Date(o, "ended_at") ?? throw new FormatException("an output has no ended_at"), Text(o, "node_id"), Value<long>(o, "disk_bytes"));
 
     private static BoardNode ToNode(JsonObject n) => new(
         Required(n, "node_id"), Required(n, "tenant_id"), Required(n, "name"), Text(n, "state") ?? string.Empty, Value<bool>(n, "holds_key") ?? false,
         Date(n, "heard_at"), n["devices"] is JsonArray devices ? (JsonArray)devices.DeepClone() : [], Value<long>(n, "host_memory_bytes"), Text(n, "status"),
-        Value<long>(n, "smallest_memory_bytes"));
+        Value<long>(n, "smallest_memory_bytes"), Value<long>(n, "free_disk_bytes"));
 
     internal static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 

@@ -47,15 +47,15 @@ public class MarketEventsTests
         Assert.Multiple(() =>
         {
             Assert.That(Read("JobPlacedV1", Order, new JsonObject { ["NodeId"] = "n-1", ["Node"] = "lab-a", ["NodeTenantId"] = "op", ["Device"] = "gpu-0", ["PlacedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")),
-                Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0")));
+                Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now)));
             Assert.That(Read("NodeFactReportedV1", Order, Fact("JobStarted"), Meta("o-1")), Is.EqualTo(new MarketChange.OrderStarted("o-1", Now)));
             Assert.That(Read("NodeFactReportedV1", Order, Fact("ImagePulling"), Meta("o-1")), Is.Null, "a fact that changes nothing supervised");
             Assert.That(Read("JobStoppingV1", Order, new JsonObject { ["Reason"] = "asked", ["AskedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")),
                 Is.EqualTo(new MarketChange.OrderStopping("o-1", Now)));
             foreach (var fact in new[] { "JobFinished", "JobFailed", "JobStopped" })
-                Assert.That(Read("NodeFactReportedV1", Order, Fact(fact), Meta("o-1")), Is.EqualTo(new MarketChange.OrderEnded("o-1")), fact);
+                Assert.That(Read("NodeFactReportedV1", Order, Fact(fact), Meta("o-1")), Is.EqualTo(new MarketChange.OrderEnded("o-1", fact != "JobFailed")), fact);
             foreach (var type in new[] { "JobFailedV1", "JobStoppedV1" })
-                Assert.That(Read(type, Order, new JsonObject { ["Reason"] = "r", ["EndedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")), Is.EqualTo(new MarketChange.OrderEnded("o-1")), type);
+                Assert.That(Read(type, Order, new JsonObject { ["Reason"] = "r", ["EndedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")), Is.EqualTo(new MarketChange.OrderEnded("o-1", type == "JobStoppedV1")), type);
         });
     }
 
@@ -151,5 +151,30 @@ public class MarketEventsTests
     {
         var e = Event(type, stream, data, metadata);
         return MarketEvents.Read(e.Type, e.Stream, e.Data, e.Metadata);
+    }
+
+    [Test]
+    public void A_job_queued_on_its_third_version_carries_the_disk_and_a_placement_on_its_second_the_time_and_the_disk()
+    {
+        var floors = new JsonObject
+        {
+            ["TenantId"] = "Buyer", ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda", ["DiskBytes"] = 100 * Gb, ["QueuedAt"] = "2026-10-24T07:59:50Z"
+        };
+        Assert.That(Read("JobQueuedV3", Order, floors, Meta("o-1", "BUYER")),
+            Is.EqualTo(new MarketChange.OrderQueued(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", null, null, null, null, null, null, 100 * Gb))));
+        Assert.That(Read("JobPlacedV2", Order, new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0", ["DiskBytes"] = 100 * Gb, ["PlacedAt"] = "2026-10-24T07:59:50Z" }, Meta("o-1", "buyer")),
+            Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)));
+    }
+
+    [Test]
+    public void The_end_of_a_run_expects_an_output_and_its_storing_or_failing_settles_it()
+    {
+        Assert.That(Read("NodeFactReportedV1", Order, new JsonObject { ["FactType"] = "JobFinished" }, Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OrderEnded("o-1", true)));
+        Assert.That(Read("NodeFactReportedV1", Order, new JsonObject { ["FactType"] = "JobStopped" }, Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OrderEnded("o-1", true)));
+        Assert.That(Read("NodeFactReportedV1", Order, new JsonObject { ["FactType"] = "JobFailed" }, Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OrderEnded("o-1")));
+        Assert.That(Read("JobStoppedV1", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OrderEnded("o-1", true)));
+        Assert.That(Read("JobFailedV1", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OrderEnded("o-1")));
+        Assert.That(Read("OutputsStoredV1", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OutputSettled("o-1")));
+        Assert.That(Read("OutputFailedV1", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OutputSettled("o-1")));
     }
 }
