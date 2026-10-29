@@ -91,7 +91,7 @@ public sealed class MarketState
                 return _nodes.TryGetValue(s.NodeId, out var moved) && Set(moved with { Status = s.Status, HoldsKey = s.Holds ?? moved.HoldsKey });
             case MarketChange.Deleted d:
                 var gone = false;
-                if (d.Order is { } order) { Gone(order, now); gone |= _orders.Remove(order); gone |= _outputs.Remove(order); }
+                if (d.Order is { } order) { Gone(order, now); gone |= _orders.Remove(order); gone |= _outputs.Remove(order); Gone(OutputKey(order), now); }
                 if (d.NodeId is { } node) { Gone(node, now); gone |= _nodes.Remove(node); }
                 return gone;
             default:

@@ -208,4 +208,14 @@ public class MarketStateTests
         state.Apply(new MarketChange.OrderEnded("o-2", true), Now);
         Assert.That(state.Snapshot(Pulse).Outputs, Is.Empty, "taken before disks: no output");
     }
+
+    [Test]
+    public void A_stale_board_does_not_bring_back_the_output_of_a_deleted_order()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node()]) with { Outputs = [new BoardOutput("o-1", "buyer", Now, "n-1", 1)] }, Now);
+        state.Apply(new MarketChange.Deleted("o-1", null), Now);
+        state.Load(Of([], [Node()]) with { Outputs = [new BoardOutput("o-1", "buyer", Now, "n-1", 1)] }, Now.AddSeconds(5));
+        Assert.That(state.Snapshot(Pulse).Outputs, Is.Empty);
+    }
 }
