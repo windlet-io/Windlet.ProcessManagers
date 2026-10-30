@@ -178,6 +178,24 @@ public class MarketPmServiceTests
     }
 
     [Test]
+    public async Task A_node_of_another_account_with_the_same_name_does_not_wait_on_one_whose_send_is_never_answered()
+    {
+        _wire.Hangs = "mark-node-lost";
+        var board = JsonNode.Parse(BoardJson(order: false))!.AsObject();
+        var mine = board["nodes"]![0]!.AsObject();
+        mine["state"] = "lost";
+        var theirs = (JsonObject)mine.DeepClone();
+        (theirs["node_id"], theirs["tenant_id"], theirs["state"], theirs["holds_key"]) = ("n-2", "another", "up", false);
+        board["nodes"] = new JsonArray(theirs, mine.DeepClone());
+        _wire.Board = board.ToJsonString();
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Commands.Any(c => c.Schema == "mark-node-up")), Is.True, "lab-a of operator is marked up while lab-a of another waits");
+        Assert.That(_wire.Commands.Select(c => c.Schema), Does.Contain("mark-node-lost"));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task A_send_the_api_keeps_refusing_is_asked_less_and_less_often()
     {
         _wire.CommandStatus = System.Net.HttpStatusCode.ServiceUnavailable;

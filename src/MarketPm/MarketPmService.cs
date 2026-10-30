@@ -229,7 +229,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
             _ledger.Sending(command, now);
             sending.Add(command);
         }
-        foreach (var subject in sending.GroupBy(Subject, StringComparer.Ordinal)) _ = SendAsync(subject.ToList(), ct);
+        foreach (var subject in sending.GroupBy(c => $"{c.TenantId}|{Subject(c)}", StringComparer.Ordinal)) _ = SendAsync(subject.ToList(), ct);
     }
 
     /// <summary>One order's or node's commands, in the order decided, each answer told to the loop.</summary>
