@@ -121,6 +121,12 @@ public class WatchAndLedgerTests
         };
         var board = Board.Parse(json.ToJsonString(), out var why)!;
         Assert.That(why, Is.Null);
+        var requeued = (JsonObject)json["orders"]![0]!.DeepClone();
+        requeued["attempt"] = 2;
+        requeued["requeued_at"] = "2026-10-24T07:59:55Z";
+        requeued["tried_nodes"] = new JsonArray("n-9");
+        var again = Board.Parse(new JsonObject { ["orders"] = new JsonArray(requeued), ["nodes"] = new JsonArray(), ["telemetry"] = json["telemetry"]!.DeepClone() }.ToJsonString(), out _)!.Orders.Single();
+        Assert.That((again.Attempt, again.WaitingSince, again.Tried("n-9"), again.Tried("n-1")), Is.EqualTo((2, Now.AddSeconds(-5), true, false)));
         Assert.Multiple(() =>
         {
             Assert.That(board.Orders.Single(), Is.EqualTo(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", "12.0", null, null, null, null, 16 * Gb)));

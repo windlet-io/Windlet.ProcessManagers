@@ -52,6 +52,8 @@ public class MarketEventsTests
             Assert.That(Read("NodeFactReportedV1", Order, Fact("ImagePulling"), Meta("o-1")), Is.Null, "a fact that changes nothing supervised");
             Assert.That(Read("JobStoppingV1", Order, new JsonObject { ["Reason"] = "asked", ["AskedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")),
                 Is.EqualTo(new MarketChange.OrderStopping("o-1", Now)));
+            Assert.That(Read("JobRequeuedV1", Order, new JsonObject { ["NodeId"] = "n-1", ["FactId"] = "f-1", ["Reason"] = "the node that ran it was restarted", ["Attempt"] = 2, ["RequeuedAt"] = "2026-10-24T08:00:00Z" }, Meta("o-1")),
+                Is.EqualTo(new MarketChange.OrderRequeued("o-1", "n-1", 2, Now)));
             foreach (var fact in new[] { "JobFinished", "JobFailed", "JobStopped" })
                 Assert.That(Read("NodeFactReportedV1", Order, Fact(fact), Meta("o-1")), Is.EqualTo(new MarketChange.OrderEnded("o-1", fact != "JobFailed")), fact);
             foreach (var type in new[] { "JobFailedV1", "JobStoppedV1" })

@@ -63,6 +63,12 @@ public sealed class MarketState
                 return Change(s.Order, o => o.StartedAt is null ? o with { StartedAt = s.At } : o);
             case MarketChange.OrderStopping s:
                 return Change(s.Order, o => o with { StoppingSince = s.Since });
+            case MarketChange.OrderRequeued r:
+                return Change(r.Order, o => o.Attempt >= r.Attempt ? o : o with
+                {
+                    NodeId = null, Device = null, PlacedAt = null, StartedAt = null, StoppingSince = null, Attempt = r.Attempt, RequeuedAt = r.At,
+                    TriedNodes = new HashSet<string>((o.TriedNodes ?? Enumerable.Empty<string>()).Append(r.NodeId), StringComparer.Ordinal)
+                });
             case MarketChange.OrderEnded e:
                 Gone(e.Order, now);
                 if (e.ExpectsOutput && _orders.TryGetValue(e.Order, out var ended) && ended.StartedAt is not null && ended.DiskBytes is not null && !_gone.ContainsKey(OutputKey(e.Order)))

@@ -31,6 +31,22 @@ public class MarketStateTests
     }
 
     [Test]
+    public void An_order_its_node_failed_is_off_that_node_for_good_and_a_second_delivery_changes_nothing()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node()]), Now);
+        state.Apply(new MarketChange.OrderQueued(Queued()), Now);
+        state.Apply(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0"), Now);
+        Assert.That(state.Apply(new MarketChange.OrderRequeued("o-1", "n-1", 2, Now.AddSeconds(5)), Now), Is.True);
+        var requeued = state.Snapshot(new TelemetryPulse(Now, true)).Orders.Single();
+        Assert.That((requeued.Placed, requeued.StoppingSince, requeued.Attempt, requeued.RequeuedAt, requeued.Tried("n-1")), Is.EqualTo((false, (DateTime?)null, 2, (DateTime?)Now.AddSeconds(5), true)), "off its node, never on it again");
+        Assert.That(state.Apply(new MarketChange.OrderRequeued("o-1", "n-1", 2, Now.AddSeconds(5)), Now), Is.False, "folded twice: as once");
+        state.Apply(new MarketChange.OrderPlaced("o-1", "n-2", "gpu-0"), Now);
+        Assert.That(state.Apply(new MarketChange.OrderRequeued("o-1", "n-1", 2, Now.AddSeconds(5)), Now), Is.False, "an earlier attempt's requeue never undoes the next placement");
+        Assert.That(state.Snapshot(Pulse).Orders.Single().NodeId, Is.EqualTo("n-2"));
+    }
+
+    [Test]
     public void What_ended_stays_gone_though_a_late_board_still_shows_it_and_a_later_board_replaces_the_rest()
     {
         var state = new MarketState();

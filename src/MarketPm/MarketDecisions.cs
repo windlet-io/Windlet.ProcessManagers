@@ -113,8 +113,8 @@ public static class MarketDecisions
                 continue;
             }
             var wait = order.DeadlineSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : rules.QueueWait;
-            if (now - order.QueuedAt >= wait)
-                commands.Add(OrderCommand("fail-job", "FailJob", order, NoNodeInTime, $"queued at {order.QueuedAt:O}, no node in {wait.TotalSeconds}s", ("Why", NoNodeInTime)));
+            if (now - order.WaitingSince >= wait)
+                commands.Add(OrderCommand("fail-job", "FailJob", order, NoNodeInTime, $"queued at {order.WaitingSince:O}, no node in {wait.TotalSeconds}s", ("Why", NoNodeInTime)));
         }
         foreach (var output in board.Outputs ?? [])
             if (now - output.EndedAt > outputWait)
@@ -135,7 +135,7 @@ public static class MarketDecisions
     {
         (BoardNode Node, string Device)? best = null;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !order.Tried(n.NodeId) && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;
@@ -156,6 +156,8 @@ public static class MarketDecisions
     {
         var data = new JsonObject { ["CorrelationId"] = order.Order, ["TenantId"] = order.TenantId };
         foreach (var (name, value) in fields) data[name] = value;
-        return new(schema, type, order.TenantId, DeterministicId.V5($"market-pm|{schema}|{order.Order}|{what}"), data, why);
+        // An attempt's command is its own: the same decision on the order's next attempt is not held back as already sent.
+        var key = order.Attempt > 1 ? $"{what}|attempt {order.Attempt}" : what;
+        return new(schema, type, order.TenantId, DeterministicId.V5($"market-pm|{schema}|{order.Order}|{key}"), data, why);
     }
 }

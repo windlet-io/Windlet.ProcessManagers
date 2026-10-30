@@ -14,6 +14,21 @@ public class MarketDecisionsTests
     // ── nodes ──
 
     [Test]
+    public void An_order_its_node_failed_is_placed_on_another_node_never_the_same_and_waits_its_deadline_from_when_it_was_queued_again()
+    {
+        var requeued = Queued(queued: Now.AddHours(-1), deadline: 600) with { Attempt = 2, RequeuedAt = Now.AddSeconds(-10), TriedNodes = new HashSet<string> { "n-1" } };
+        Assert.That(Decide(Of([requeued], [Node("n-1")])), Is.Empty, "the node that failed it is free, yet never given it again; and it has waited 10s of its 600");
+
+        var place = Decide(Of([requeued], [Node("n-1"), Node("n-2")])).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
+
+        var late = requeued with { RequeuedAt = Now.AddSeconds(-600) };
+        var fail = Decide(Of([late], [Node("n-1")])).Single();
+        Assert.That((fail.Schema, fail.Data["Why"]!.GetValue<string>()), Is.EqualTo(("fail-job", "no-node-in-time")));
+        Assert.That(fail.Id, Is.Not.EqualTo(Decide(Of([late with { Attempt = 1 }], [Node("n-1")])).Single().Id), "each attempt's decision is its own command");
+    }
+
+    [Test]
     public void A_node_heard_and_holding_a_key_comes_up()
     {
         var up = Decide(Of(nodes: [Node(state: "registered")])).Single();

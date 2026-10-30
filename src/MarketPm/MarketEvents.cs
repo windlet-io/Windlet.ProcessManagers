@@ -10,6 +10,8 @@ public abstract record MarketChange
     public sealed record OrderQueued(BoardOrder Order) : MarketChange;
     public sealed record OrderPlaced(string Order, string NodeId, string Device, DateTime? At = null, long? DiskBytes = null) : MarketChange;
     public sealed record OrderStarted(string Order, DateTime At) : MarketChange;
+    /// <summary>Its node failed it before it started: queued again as this attempt, never to be placed on that node again.</summary>
+    public sealed record OrderRequeued(string Order, string NodeId, int Attempt, DateTime At) : MarketChange;
     public sealed record OrderStopping(string Order, DateTime Since) : MarketChange;
     public sealed record OrderEnded(string Order, bool ExpectsOutput = false) : MarketChange;
     public sealed record OutputSettled(string Order) : MarketChange;
@@ -50,6 +52,9 @@ public static class MarketEvents
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["OutputFailedV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["JobStoppingV1"] = (id, _, d, applies) => new MarketChange.OrderStopping(id, At(d, "AskedAt", applies)),
+        ["JobRequeuedV1"] = (id, _, d, applies) => Text(d, "NodeId") is { } node && Int(d, "Attempt") is { } attempt
+            ? new MarketChange.OrderRequeued(id, node, attempt, At(d, "RequeuedAt", applies))
+            : null,
         ["JobFailedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id),
         ["JobStoppedV1"] = (id, _, _, _) => new MarketChange.OrderEnded(id, true),
         ["NodeFactReportedV1"] = (id, _, d, applies) => Text(d, "FactType") switch

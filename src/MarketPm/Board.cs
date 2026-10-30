@@ -6,13 +6,18 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// A live order as get-market-board serves it: its account, its floors (the host memory one only when its size has one), where it
-/// is placed and since when it runs or is asked to stop.
+/// is placed and since when it runs or is asked to stop; once a node failed it before it started, its attempt, when it was queued
+/// again and the nodes that failed it (null when none), never placed on again.
 /// </summary>
 public sealed record BoardOrder(
     string Order, string TenantId, DateTime QueuedAt, int? DeadlineSeconds, long MemoryBytes, string ComputeApi, string? ComputeVersion,
-    string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null, long? DiskBytes = null, DateTime? PlacedAt = null)
+    string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null, long? DiskBytes = null, DateTime? PlacedAt = null,
+    int Attempt = 1, DateTime? RequeuedAt = null, IReadOnlySet<string>? TriedNodes = null)
 {
     public bool Placed => NodeId is not null;
+    /// <summary>Since when it waits for a node: queued, or queued again after its node failed it.</summary>
+    public DateTime WaitingSince => RequeuedAt ?? QueuedAt;
+    public bool Tried(string nodeId) => TriedNodes?.Contains(nodeId) == true;
 }
 
 /// <summary>
@@ -74,7 +79,11 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
     private static BoardOrder ToOrder(JsonObject o) => new(
         Required(o, "order"), Required(o, "tenant_id"), Date(o, "queued_at") ?? throw new FormatException("an order has no queued_at"),
         Value<int>(o, "deadline_seconds"), Value<long>(o, "memory_bytes") ?? 0, Text(o, "compute_api") ?? string.Empty, Text(o, "compute_version"),
-        Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"), Value<long>(o, "host_memory_bytes"), Value<long>(o, "disk_bytes"), Date(o, "placed_at"));
+        Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"), Value<long>(o, "host_memory_bytes"), Value<long>(o, "disk_bytes"), Date(o, "placed_at"),
+        Value<int>(o, "attempt") ?? 1, Date(o, "requeued_at"), Tried(o["tried_nodes"]));
+
+    private static IReadOnlySet<string>? Tried(JsonNode? nodes) =>
+        nodes is JsonArray { Count: > 0 } ids ? ids.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null).OfType<string>().ToHashSet(StringComparer.Ordinal) : null;
 
     private static BoardOutput ToOutput(JsonObject o) => new(
         Required(o, "order"), Required(o, "tenant_id"), Date(o, "ended_at") ?? throw new FormatException("an output has no ended_at"), Text(o, "node_id"), Value<long>(o, "disk_bytes"));
