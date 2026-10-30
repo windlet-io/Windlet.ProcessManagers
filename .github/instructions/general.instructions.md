@@ -23,9 +23,11 @@ repository's own that it holds every change to, and what its reviewer reads with
 - The clock wakes it only where a bound passes with nothing in between (`MarketTimes`: a silence, a wait, a deadline, a grace, a placed order's `storage.input_seconds`, a pending output's `storage.output_seconds`, both read off the board's `settings`), or a command held lapses.
 - Placement keeps a node's room for disks: its readings' `freeDiskBytes` less the disks of the orders placed on it and of the outputs not yet stored or failed (`MarketState` keeps those from `OutputsStoredV1`/`OutputFailedV1`; an order taken before disks, with no `DiskBytes`, expects no output); a node that says none is not checked.
 - Every command's id is made from what it is for, and the component guards it on its own stream, so a second send never
-  makes a second placement or stop. A send that fails is logged and counted, and tried again once the retry window
-  passes. There is no dead-letter path. What was sent is not sent again within the resend window, and what it holds in
-  flight (a device placed on) is held until its event arrives.
+  makes a second placement or stop. A send never holds the loop: commands go to the API in the background, one order's or
+  node's in turn, and each answer comes back as an input. A send that fails is logged and counted, and tried again once
+  the retry window passes, doubled after each failure in a row up to an hour. There is no dead-letter path. What is being
+  sent is not sent again until answered, nor within the resend window once taken, and what it holds in flight (a device
+  placed on) is held from the send until its event arrives.
 - A decision on silence counts only while what reports the silence is current: market-pm loses no node for its silence
   unless the edge's pulse has been fresh, its readings queue live and its state aligned for the whole silence bound. A
   node up that holds no key (revoked or retired) is lost at once, whatever the telemetry: nothing can authenticate as it.

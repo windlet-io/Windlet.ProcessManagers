@@ -20,6 +20,8 @@ internal sealed class FakeWire : HttpMessageHandler
     public ConcurrentQueue<string> NextBoards { get; } = [];
     public HttpStatusCode BoardStatus { get; set; } = HttpStatusCode.OK;
     public HttpStatusCode CommandStatus { get; set; } = HttpStatusCode.Created;
+    /// <summary>A command of this schema is never answered: the API waiting on the market for an event that never comes.</summary>
+    public string? Hangs { get; set; }
 
     public int Reads => Requests.Count(r => r.Method == "GET");
 
@@ -33,7 +35,10 @@ internal sealed class FakeWire : HttpMessageHandler
         var response = request.Method == HttpMethod.Get
             ? new HttpResponseMessage(BoardStatus) { Content = new StringContent(NextBoards.TryDequeue(out var next) ? next : Board, Encoding.UTF8, "application/json") }
             : new HttpResponseMessage(CommandStatus) { Content = new StringContent("""{"id":"o-1"}""", Encoding.UTF8, "application/json") };
-        Requests.Enqueue(new Seen(request.Method.Method, request.RequestUri!.ToString(), headers, request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
+        var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+        Requests.Enqueue(new Seen(request.Method.Method, request.RequestUri!.ToString(), headers, body));
+        if (Hangs is { } schema && body is not null && JsonNode.Parse(body)?["dataschema"]?.GetValue<string>() == $"{schema}/1.0")
+            await Task.Delay(Timeout.Infinite, ct);
         return response;
     }
 }

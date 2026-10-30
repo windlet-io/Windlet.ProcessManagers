@@ -14,7 +14,9 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// one folded in after. After every input it decides
 /// (<see cref="MarketDecisions"/>) and sends what was not sent within the window; between inputs it sleeps until the first moment
 /// the clock alone could change a decision (<see cref="MarketTimes"/>: a silence, a wait, a deadline, a stop's grace) or a
-/// command held lapses. It decides only on a state aligned since the last confirmed subscription. Dark
+/// command held lapses. A send never holds the loop: the commands of one decision go to the API in the background, those about
+/// one order or node in turn and the others side by side, and each answer comes back as an input, so a command the API is slow
+/// to answer (one it waits on the market for, which never comes) delays nothing else. It decides only on a state aligned since the last confirmed subscription. Dark
 /// (<see cref="MarketPmSettings.DispatchEnabled"/> off), it logs what it would send and sends nothing. One replica runs it.
 /// </summary>
 public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events, IReadings readings, MarketPmSettings settings, TimeProvider clock,
@@ -25,6 +27,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
     private sealed record StoreDropped : Input;
     private sealed record FromBroker(ReadingSignal Signal) : Input;
     private sealed record BrokerDropped : Input;
+    private sealed record Answered(MarketCommand Command, bool Taken) : Input;
 
     private readonly Channel<Input> _inputs = Channel.CreateUnbounded<Input>(new UnboundedChannelOptions { SingleReader = true });
     private readonly MarketState _state = new();
@@ -79,7 +82,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
                 if (_alignAt is { } align && Now >= align) await AlignAsync(ct);
                 if (_alignAgainAt is { } again && Now >= again) await AlignAgainAsync(ct);
                 if (!_aligned) continue;
-                try { await DecideAsync(ct); }
+                try { Decide(ct); }
                 catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "market-pm: deciding failed"); }
             }
         }
@@ -156,6 +159,14 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
                 _readingsLive = false;
                 _watch.Break();
                 break;
+            case Answered { Taken: true } a:
+                logger.LogInformation("market-pm sent {Schema} for {Tenant} {Subject}: {Why}", a.Command.Schema, a.Command.TenantId, Subject(a.Command), a.Command.Why);
+                _ledger.Sent(a.Command, now);
+                break;
+            case Answered a:
+                FailedSends++;
+                _ledger.Failed(a.Command, now);
+                break;
         }
     }
 
@@ -200,26 +211,35 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
         foreach (var reading in _readSinceLive.Values) _state.Apply(reading);
     }
 
-    private async Task DecideAsync(CancellationToken ct)
+    private void Decide(CancellationToken ct)
     {
         var now = Now;
         var board = _state.Snapshot(Pulse);
         _ledger.Align(board, now);
+        var sending = new List<MarketCommand>();
         foreach (var command in MarketDecisions.Decide(board, now, _trustedSince, _ledger.InFlight, settings.Rules))
         {
             if (_ledger.SentRecently(command)) continue;
             if (!settings.DispatchEnabled)
-                logger.LogInformation("market-pm (dark) would send {Schema} for {Tenant} {Subject}: {Why}", command.Schema, command.TenantId, Subject(command), command.Why);
-            else if (await api.SendAsync(command, ct))
-                logger.LogInformation("market-pm sent {Schema} for {Tenant} {Subject}: {Why}", command.Schema, command.TenantId, Subject(command), command.Why);
-            else
             {
-                FailedSends++;
-                _ledger.Failed(command, now);
+                logger.LogInformation("market-pm (dark) would send {Schema} for {Tenant} {Subject}: {Why}", command.Schema, command.TenantId, Subject(command), command.Why);
+                _ledger.Sent(command, now);
                 continue;
             }
-            _ledger.Sent(command, now);
+            _ledger.Sending(command, now);
+            sending.Add(command);
         }
+        foreach (var subject in sending.GroupBy(Subject, StringComparer.Ordinal)) _ = SendAsync(subject.ToList(), ct);
+    }
+
+    /// <summary>One order's or node's commands, in the order decided, each answer told to the loop.</summary>
+    private async Task SendAsync(IReadOnlyList<MarketCommand> commands, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var command in commands) _inputs.Writer.TryWrite(new Answered(command, await api.SendAsync(command, ct)));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
     /// <summary>

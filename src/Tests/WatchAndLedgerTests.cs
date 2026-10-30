@@ -74,6 +74,33 @@ public class WatchAndLedgerTests
     }
 
     [Test]
+    public void A_placement_being_sent_holds_its_device_and_is_not_sent_again_until_answered_and_a_refused_one_frees_it()
+    {
+        var ledger = new DispatchLedger(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
+        var place = Decide(Of([Queued()], [Node()])).Single();
+        ledger.Sending(place, Now);
+        ledger.Align(Of([Queued()]), Now.AddMinutes(5));
+        Assert.That((ledger.SentRecently(place), ledger.InFlight.Count, ledger.NextExpiry()), Is.EqualTo((true, 1, (DateTime?)null)), "unanswered: held, and no lapse to wake for");
+
+        ledger.Failed(place, Now.AddMinutes(5));
+        Assert.That((ledger.InFlight.Count, ledger.NextExpiry()), Is.EqualTo((0, (DateTime?)Now.AddMinutes(5).AddSeconds(5))), "refused: the device is free, the order tried again after the retry");
+        ledger.Failed(place, Now.AddMinutes(6));
+        Assert.That(ledger.NextExpiry(), Is.EqualTo(Now.AddMinutes(6).AddSeconds(10)), "refused again: twice the wait");
+        ledger.Sent(place, Now.AddMinutes(7));
+        ledger.Failed(place, Now.AddMinutes(8));
+        Assert.That(ledger.NextExpiry(), Is.EqualTo(Now.AddMinutes(8).AddSeconds(5)), "taken in between: the wait starts over");
+    }
+
+    [Test]
+    public void A_command_refused_again_and_again_waits_at_most_an_hour()
+    {
+        var ledger = new DispatchLedger(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
+        var fail = Decide(Of([Queued(queued: Now.AddHours(-1))])).Single();
+        for (var i = 0; i < 20; i++) ledger.Failed(fail, Now);
+        Assert.That(ledger.NextExpiry(), Is.EqualTo(Now + DispatchLedger.LongestRetry));
+    }
+
+    [Test]
     public void The_board_reads_the_shape_get_market_board_serves_and_half_a_board_is_none()
     {
         var json = new JsonObject

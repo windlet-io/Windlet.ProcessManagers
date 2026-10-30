@@ -46,9 +46,12 @@ After every input it decides; between inputs it sleeps until the first moment th
 
 The decisions are one pure function (`MarketDecisions`), the board and the clock in, the commands out. Each command's id
 is made from what it is for, and the market guards each on its own stream, so a second read never makes a second
-placement or stop. A command sent is not sent again within `ResendSeconds`; a placement holds its device and its order
-until its event arrives (`DispatchLedger`), so no two orders land on one device. A send that fails is logged and counted,
-and tried again once `RetrySeconds` pass: there is no dead-letter path.
+placement or stop. Sends never hold the loop: a decision's commands go to the API in the background, one order's or node's
+in turn and the others side by side, and each answer comes back to the loop as an input, so one the API is slow to answer
+(it waits on the market for an event that never comes) delays no other decision. A command being sent is not sent again until
+answered, nor within `ResendSeconds` once taken; a placement holds its device and its order from its send until its event
+arrives (`DispatchLedger`), so no two orders land on one device. A send that fails is logged and counted, and tried again once
+`RetrySeconds` pass, twice as long after each failure in a row, an hour at most: there is no dead-letter path.
 
 A node's silence counts only while the readings are trusted (`TelemetryWatch`): the edge's pulse within
 `PulseFreshSeconds`, market-pm's readings queue live and its state aligned, for the whole silence bound. An outage of the edge (its pulse

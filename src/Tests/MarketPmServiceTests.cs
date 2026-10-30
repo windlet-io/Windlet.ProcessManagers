@@ -158,6 +158,38 @@ public class MarketPmServiceTests
     }
 
     [Test]
+    public async Task An_output_whose_failure_is_never_answered_does_not_delay_marking_a_node_up()
+    {
+        _wire.Hangs = "fail-job-output";
+        var board = JsonNode.Parse(BoardJson(order: false, heard: "2026-10-24T07:00:00Z"))!.AsObject();
+        board["nodes"]![0]!["state"] = "lost";
+        board["outputs"] = new JsonArray(new JsonObject { ["order"] = "o-0", ["tenant_id"] = "buyer", ["ended_at"] = "2026-10-24T05:00:00Z", ["node_id"] = "n-1" });
+        _wire.Board = board.ToJsonString();
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Eventually(() => _wire.Commands.Any(c => c.Schema == "fail-job-output")), Is.True);
+
+        _readings.Raise(new ReadingSignal.Live());
+        _readings.Raise(new ReadingSignal.Reading("n-1", new JsonArray(Device()), Now));
+        Assert.That(await Eventually(() => _wire.Commands.Any(c => c.Schema == "mark-node-up")), Is.True, "the node heard again is marked up while the output's failure waits");
+        await Run(TimeSpan.FromSeconds(30), () => false);
+        Assert.That(_wire.Commands.Count(c => c.Schema == "fail-job-output"), Is.EqualTo(1), "not sent again while it is not answered");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task A_send_the_api_keeps_refusing_is_asked_less_and_less_often()
+    {
+        _wire.CommandStatus = System.Net.HttpStatusCode.ServiceUnavailable;
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        await Run(TimeSpan.FromSeconds(80), () => false);
+        var times = _wire.Commands.Select(c => (c.Time - Now).TotalSeconds).ToList();
+        Assert.That(times, Is.EqualTo(new[] { 0d, 5, 15, 35, 75 }).Within(1.5), "after 5 s, then 10, 20 and 40");
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
     public async Task A_silent_node_is_lost_once_the_readings_have_been_trusted_for_the_whole_bound()
     {
         _wire.Board = BoardJson(order: false);
