@@ -58,13 +58,14 @@ public sealed class MarketState
                 if (_gone.ContainsKey(q.Order.Order)) return false;
                 return _orders.TryAdd(q.Order.Order, q.Order);
             case MarketChange.OrderPlaced p:
-                return Change(p.Order, o => o with { NodeId = p.NodeId, Device = p.Device, PlacedAt = p.At ?? o.PlacedAt, DiskBytes = p.DiskBytes ?? o.DiskBytes });
+                // A placement on a node that failed the order is an earlier attempt's, replayed after the board showed it queued again.
+                return Change(p.Order, o => o.Tried(p.NodeId) ? o : o with { NodeId = p.NodeId, Device = p.Device, PlacedAt = p.At ?? o.PlacedAt, DiskBytes = p.DiskBytes ?? o.DiskBytes });
             case MarketChange.OrderStarted s:
                 return Change(s.Order, o => o.StartedAt is null ? o with { StartedAt = s.At } : o);
             case MarketChange.OrderStopping s:
                 return Change(s.Order, o => o with { StoppingSince = s.Since });
             case MarketChange.OrderRequeued r:
-                return Change(r.Order, o => o.Attempt >= r.Attempt ? o : o with
+                return Change(r.Order, o => o.Attempt > r.Attempt || (o.Attempt == r.Attempt && o.NodeId != r.NodeId) ? o : o with
                 {
                     NodeId = null, Device = null, PlacedAt = null, StartedAt = null, StoppingSince = null, Attempt = r.Attempt, RequeuedAt = r.At,
                     TriedNodes = new HashSet<string>((o.TriedNodes ?? Enumerable.Empty<string>()).Append(r.NodeId), StringComparer.Ordinal)

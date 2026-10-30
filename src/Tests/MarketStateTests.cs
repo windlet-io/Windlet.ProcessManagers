@@ -47,6 +47,21 @@ public class MarketStateTests
     }
 
     [Test]
+    public void A_board_read_after_the_requeue_stays_queued_when_the_earlier_attempts_placement_and_requeue_are_replayed_onto_it()
+    {
+        var state = new MarketState();
+        var requeued = Queued() with { Attempt = 2, RequeuedAt = Now, TriedNodes = new HashSet<string> { "n-1" } };
+        state.Load(Of([requeued], [Node()]), Now);
+        state.Apply(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-30)), Now);
+        state.Apply(new MarketChange.OrderRequeued("o-1", "n-1", 2, Now), Now);
+        Assert.That(state.Snapshot(Pulse).Orders.Single().Placed, Is.False, "queued, to be placed on another node");
+
+        state.Load(Of([requeued with { NodeId = "n-1", Device = "gpu-0", Attempt = 2 }], [Node()]), Now);
+        Assert.That(state.Apply(new MarketChange.OrderRequeued("o-1", "n-1", 2, Now), Now), Is.True, "a stale placement on the node that failed it is undone by its requeue");
+        Assert.That(state.Snapshot(Pulse).Orders.Single().Placed, Is.False);
+    }
+
+    [Test]
     public void What_ended_stays_gone_though_a_late_board_still_shows_it_and_a_later_board_replaces_the_rest()
     {
         var state = new MarketState();

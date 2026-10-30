@@ -89,7 +89,7 @@ public static class MarketDecisions
             if (order.Placed)
             {
                 if (!up.ContainsKey(order.NodeId!))
-                    commands.Add(OrderCommand("fail-job", "FailJob", order, NodeLost, "its node is not up", ("Why", NodeLost)));
+                    commands.Add(OrderCommand("fail-job", "FailJob", order, NodeLost, "its node is not up", ("Why", NodeLost), ("NodeId", order.NodeId!)));
                 else if (order.StoppingSince is { } stopping)
                 {
                     if (now - stopping > rules.StopGrace)
@@ -98,7 +98,7 @@ public static class MarketDecisions
                 else if (order.StartedAt is { } started && order.DeadlineSeconds is { } deadline && now - started > TimeSpan.FromSeconds(deadline))
                     commands.Add(OrderCommand("stop-overdue-job", "StopOverdueJob", order, null, $"started at {started:O}, deadline {deadline}s"));
                 else if (order.StartedAt is null && order.PlacedAt is { } placedAt && now - placedAt > inputWait)
-                    commands.Add(OrderCommand("fail-job", "FailJob", order, InputsNotFetched, $"placed at {placedAt:O}, not started in {inputWait.TotalSeconds}s", ("Why", InputsNotFetched)));
+                    commands.Add(OrderCommand("fail-job", "FailJob", order, InputsNotFetched, $"placed at {placedAt:O}, not started in {inputWait.TotalSeconds}s", ("Why", InputsNotFetched), ("NodeId", order.NodeId!)));
                 continue;
             }
             if (placing.Contains(order.Order)) continue;

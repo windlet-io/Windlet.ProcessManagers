@@ -92,6 +92,17 @@ public class WatchAndLedgerTests
     }
 
     [Test]
+    public void An_earlier_attempts_placement_answered_after_the_requeue_holds_neither_the_order_nor_the_device()
+    {
+        var ledger = new DispatchLedger(TimeSpan.FromSeconds(30));
+        var place = Decide(Of([Queued()], [Node()])).Single();
+        ledger.Sending(place, Now);
+        ledger.Sent(place, Now.AddSeconds(2));
+        ledger.Align(Of([Queued() with { Attempt = 2, RequeuedAt = Now.AddSeconds(1), TriedNodes = new HashSet<string> { "n-1" } }]), Now.AddSeconds(3));
+        Assert.That(ledger.InFlight, Is.Empty, "the order is placed on another node at once");
+    }
+
+    [Test]
     public void A_command_refused_again_and_again_waits_at_most_an_hour()
     {
         var ledger = new DispatchLedger(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));

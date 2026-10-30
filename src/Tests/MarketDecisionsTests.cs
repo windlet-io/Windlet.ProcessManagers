@@ -80,7 +80,7 @@ public class MarketDecisionsTests
     public void A_placed_order_whose_node_is_not_up_fails_and_one_whose_node_is_lost_now_fails_on_the_same_look()
     {
         var onLost = Decide(Of([Placed()], [Node(state: "lost", heard: Now.AddMinutes(-5))])).Single();
-        Assert.That((onLost.Schema, onLost.Data.ToJsonString()), Is.EqualTo(("fail-job", """{"CorrelationId":"o-1","TenantId":"buyer","Why":"node-lost"}""")));
+        Assert.That((onLost.Schema, onLost.Data.ToJsonString()), Is.EqualTo(("fail-job", """{"CorrelationId":"o-1","TenantId":"buyer","Why":"node-lost","NodeId":"n-1"}""")));
         Assert.That(Schemas(Decide(Of([Placed()], []))), Is.EqualTo(new[] { "fail-job" }), "its node gone from the board");
         Assert.That(Schemas(Decide(Of([Placed()], [Node(heard: Now.AddMinutes(-5))]))), Is.EqualTo(new[] { "mark-node-lost", "fail-job" }));
     }
