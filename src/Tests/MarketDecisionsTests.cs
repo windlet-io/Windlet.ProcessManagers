@@ -288,6 +288,19 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void An_order_goes_only_to_a_node_whose_image_bound_holds_its_image_and_one_that_set_none_takes_any()
+    {
+        var image = Queued() with { ImageBytes = 9_050_000_000L };
+        var small = Node("n-1") with { ImageBoundBytes = 8_000_000_000L };
+        Assert.That(Decide(Of([image], [small])), Is.Empty, "never pulled minutes into a bound it cannot pass");
+
+        var place = Decide(Of([image], [small, Node("n-2") with { ImageBoundBytes = 30_000_000_000L }])).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
+        Assert.That(Decide(Of([image], [small, Node("n-3")])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-3"), "no bound said: any image");
+        Assert.That(Schemas(Decide(Of([Queued()], [small with { ImageBoundBytes = 1 }]))), Is.EqualTo(new[] { "place-job" }), "an image elsewhere is not sized");
+    }
+
+    [Test]
     public void A_node_that_reports_no_free_disk_and_an_order_with_no_disk_are_not_checked()
     {
         Assert.That(Schemas(Decide(Of([QueuedDisk("o-1", 900 * Gb)], [Node()]))), Is.EqualTo(new[] { "place-job" }));

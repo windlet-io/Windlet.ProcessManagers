@@ -47,6 +47,7 @@ public static class MarketEvents
         ["JobQueuedV1"] = Queued,
         ["JobQueuedV2"] = Queued,
         ["JobQueuedV3"] = Queued,
+        ["JobQueuedV4"] = Queued,
         ["JobPlacedV1"] = Placed,
         ["JobPlacedV2"] = Placed,
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
@@ -79,10 +80,10 @@ public static class MarketEvents
         ["NodeRetiredV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "retired", false)
     };
 
-    /// <summary>An order taken, with its floors; the host memory one is on the second version alone, and only when its size has one.</summary>
+    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
-        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes")));
+        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes")));
 
     private static MarketChange? Placed(string id, string? tenant, JsonElement d, DateTime applies) =>
         Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;
@@ -157,10 +158,11 @@ public abstract record ReadingSignal
     public sealed record Live : ReadingSignal;
 
     /// <summary>
-    /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share and the device memory floor
-    /// of the smallest size it sells (each null when it said none).
+    /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share, the device memory floor
+    /// of the smallest size it sells, its free disk and the most an order's image may take on it (each null when it said none).
     /// </summary>
-    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null, long? FreeDiskBytes = null) : ReadingSignal;
+    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null, long? FreeDiskBytes = null,
+        long? ImageBoundBytes = null) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
     public sealed record Pulse(DateTime At) : ReadingSignal;
@@ -184,7 +186,8 @@ public abstract record ReadingSignal
                     ? new Reading(node, (JsonArray)devices.DeepClone(), received,
                         o["hostMemoryBytes"] is JsonValue host && host.TryGetValue<long>(out var bytes) ? bytes : null,
                         o["smallestMemoryBytes"] is JsonValue smallest && smallest.TryGetValue<long>(out var floor) ? floor : null,
-                        o["freeDiskBytes"] is JsonValue free && free.TryGetValue<long>(out var disk) ? disk : null)
+                        o["freeDiskBytes"] is JsonValue free && free.TryGetValue<long>(out var disk) ? disk : null,
+                        o["imageBoundBytes"] is JsonValue image && image.TryGetValue<long>(out var bound) ? bound : null)
                     : null;
             return null;
         }

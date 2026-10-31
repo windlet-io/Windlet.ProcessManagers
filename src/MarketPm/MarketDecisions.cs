@@ -135,7 +135,7 @@ public static class MarketDecisions
     {
         (BoardNode Node, string Device)? best = null;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !order.Tried(n.NodeId) && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !order.Tried(n.NodeId) && Fit.HoldsImage(n, order.ImageBytes) && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

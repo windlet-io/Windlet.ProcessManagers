@@ -126,6 +126,9 @@ public class MarketEventsTests
         Assert.That((r.NodeId, r.Devices.ToJsonString(), r.ReceivedAt, r.HostMemoryBytes), Is.EqualTo(("n-1", """[{"id":"gpu-0"}]""", Now, (long?)null)));
         var giving = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"hostMemoryBytes":31586676736,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That(((ReadingSignal.Reading)giving!).HostMemoryBytes, Is.EqualTo(31586676736), "the host memory the node's jobs share");
+        var bounded = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"imageBoundBytes":26843545600,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
+        Assert.That(((ReadingSignal.Reading)bounded!).ImageBoundBytes, Is.EqualTo(26843545600), "the most an order's image may take on it");
+        Assert.That(((ReadingSignal.Reading)giving).ImageBoundBytes, Is.Null, "a node that said none");
         Assert.That(r.SmallestMemoryBytes, Is.Null, "no smallest size named: every size");
         var keeping = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"smallestSize":"large","smallestMemoryBytes":34359738368,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That(((ReadingSignal.Reading)keeping!).SmallestMemoryBytes, Is.EqualTo(34359738368), "the floor of the smallest size it sells");
@@ -164,6 +167,10 @@ public class MarketEventsTests
         };
         Assert.That(Read("JobQueuedV3", Order, floors, Meta("o-1", "BUYER")),
             Is.EqualTo(new MarketChange.OrderQueued(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", null, null, null, null, null, null, 100 * Gb))));
+        floors["ImageBytes"] = 9_050_000_000L;
+        Assert.That(Read("JobQueuedV4", Order, floors, Meta("o-1", "BUYER")),
+            Is.EqualTo(new MarketChange.OrderQueued(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", null, null, null, null, null, null, 100 * Gb, ImageBytes: 9_050_000_000L))),
+            "the fourth version adds the image's size");
         Assert.That(Read("JobPlacedV2", Order, new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0", ["DiskBytes"] = 100 * Gb, ["PlacedAt"] = "2026-10-24T07:59:50Z" }, Meta("o-1", "buyer")),
             Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)));
     }

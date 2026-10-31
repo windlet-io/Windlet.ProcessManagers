@@ -28,6 +28,13 @@ public static class Fit
         hostMemoryBytes is not > 0
         || (node.HostMemoryBytes is { } pool ? pool - held >= hostMemoryBytes : hostMemoryBytes <= SilentNodeHostMemoryBytes);
 
+    /// <summary>
+    /// Whether a node pulls an order's image (spec#163): one that said no image bound pulls any; one that did, an image whose layers, as
+    /// the platform's registry holds them, are not larger. An order whose image is elsewhere is not sized and goes anywhere; the node
+    /// still gives up a pull that grows past its bound. The same as Windlet.Api's Placement, which refuses at run-job an image no node takes.
+    /// </summary>
+    public static bool HoldsImage(BoardNode node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
+
     public static bool HasDisk(BoardNode node, long? diskBytes, long held = 0) =>
         diskBytes is not > 0 || node.FreeDiskBytes is not { } free || free - held >= diskBytes;
 
