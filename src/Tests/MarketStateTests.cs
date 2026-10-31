@@ -130,8 +130,9 @@ public class MarketStateTests
         var state = new MarketState();
         state.Load(Of([], [Node(heard: Now.AddSeconds(-5))]), Now);
         var devices = new JsonArray(Device("gpu-1"));
-        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", devices, Now, 32 * Gb)), Is.True);
+        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", devices, Now, 32 * Gb, Draining: true)), Is.True);
         Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(), Now.AddSeconds(-1))), Is.False, "older");
+        Assert.That(state.Snapshot(Pulse).Nodes.Single().Draining, Is.True, "the reading's draining");
         Assert.That(state.Apply(new ReadingSignal.Reading("n-9", new JsonArray(), Now)), Is.False, "no node of the market's");
         var node = state.Snapshot(Pulse).Nodes.Single();
         Assert.That((node.HeardAt, node.Devices.ToJsonString(), node.HostMemoryBytes), Is.EqualTo(((DateTime?)Now, devices.ToJsonString(), (long?)(32 * Gb))));
@@ -217,9 +218,10 @@ public class MarketStateTests
         json["orders"]![0]!["placed_at"] = "2026-10-24T07:59:55Z";
         json["nodes"]![0]!["free_disk_bytes"] = 400 * Gb;
         json["nodes"]![0]!["image_bound_bytes"] = 25 * Gb;
+        json["nodes"]![0]!["draining"] = true;
         json["orders"]![0]!["image_bytes"] = 9 * Gb;
         var board = Board.Parse(json.ToJsonString(), out _)!;
-        Assert.That((board.Orders[0].ImageBytes, board.Nodes[0].ImageBoundBytes), Is.EqualTo(((long?)9 * Gb, (long?)25 * Gb)));
+        Assert.That((board.Orders[0].ImageBytes, board.Nodes[0].ImageBoundBytes, board.Nodes[0].Draining), Is.EqualTo(((long?)9 * Gb, (long?)25 * Gb, true)));
         Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
         Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));

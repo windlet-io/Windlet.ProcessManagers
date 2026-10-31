@@ -288,6 +288,14 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void Nothing_is_placed_on_a_node_draining_to_upgrade_itself()
+    {
+        Assert.That(Decide(Of([Queued()], [Node("n-1") with { Draining = true }])), Is.Empty, "never started on a node about to restart");
+        var place = Decide(Of([Queued()], [Node("n-1") with { Draining = true }, Node("n-2")])).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
+    }
+
+    [Test]
     public void An_order_goes_only_to_a_node_whose_image_bound_holds_its_image_and_one_that_set_none_takes_any()
     {
         var image = Queued() with { ImageBytes = 9_050_000_000L };
