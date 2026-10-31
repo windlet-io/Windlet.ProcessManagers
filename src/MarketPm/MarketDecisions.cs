@@ -128,14 +128,15 @@ public static class MarketDecisions
     /// The smallest free device that meets the order's floors, by its memory, on any node that can take it: a small order takes a
     /// MIG instance before a whole card, a larger one the closest card that holds it, and an order spills onto a bigger device only
     /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. A node whose smallest size
-    /// is larger than the order's takes none of it, nor does a node draining to upgrade itself (spec#134).
+    /// is larger than the order's takes none of it, nor does a node draining to upgrade itself or one the edge holds for its build's
+    /// contract (spec#134).
     /// </summary>
     private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
         IReadOnlyDictionary<string, long> disks)
     {
         (BoardNode Node, string Device)? best = null;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !order.Tried(n.NodeId) && Fit.HoldsImage(n, order.ImageBytes) && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.HoldsImage(n, order.ImageBytes) && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

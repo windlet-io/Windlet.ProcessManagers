@@ -45,7 +45,7 @@ public sealed class MarketState
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
             _nodes[node.NodeId] = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
-                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, SmallestMemoryBytes = was.SmallestMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining }
+                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, SmallestMemoryBytes = was.SmallestMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining, Held = was.Held }
                 : node;
     }
 
@@ -114,7 +114,7 @@ public sealed class MarketState
     {
         if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
         if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
-        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, SmallestMemoryBytes = reading.SmallestMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining };
+        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, SmallestMemoryBytes = reading.SmallestMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held };
         return true;
     }
 

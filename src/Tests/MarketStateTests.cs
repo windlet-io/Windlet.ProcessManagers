@@ -137,6 +137,8 @@ public class MarketStateTests
         var node = state.Snapshot(Pulse).Nodes.Single();
         Assert.That((node.HeardAt, node.Devices.ToJsonString(), node.HostMemoryBytes), Is.EqualTo(((DateTime?)Now, devices.ToJsonString(), (long?)(32 * Gb))));
         Assert.That(state.Snapshot(Pulse).Telemetry, Is.EqualTo(Pulse));
+        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", devices, Now.AddSeconds(1), 32 * Gb, Held: true)), Is.True);
+        Assert.That((state.Snapshot(Pulse).Nodes.Single().Held, state.Snapshot(Pulse).Nodes.Single().Draining), Is.EqualTo((true, false)), "the latest reading's hold");
     }
 
     [Test]
@@ -219,9 +221,11 @@ public class MarketStateTests
         json["nodes"]![0]!["free_disk_bytes"] = 400 * Gb;
         json["nodes"]![0]!["image_bound_bytes"] = 25 * Gb;
         json["nodes"]![0]!["draining"] = true;
+        json["nodes"]![0]!["held"] = true;
         json["orders"]![0]!["image_bytes"] = 9 * Gb;
         var board = Board.Parse(json.ToJsonString(), out _)!;
         Assert.That((board.Orders[0].ImageBytes, board.Nodes[0].ImageBoundBytes, board.Nodes[0].Draining), Is.EqualTo(((long?)9 * Gb, (long?)25 * Gb, true)));
+        Assert.That(board.Nodes[0].Held, Is.True, "the board's hold, as the edge reads it");
         Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
         Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));

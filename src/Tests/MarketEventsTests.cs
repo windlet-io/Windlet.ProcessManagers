@@ -131,6 +131,8 @@ public class MarketEventsTests
         Assert.That(((ReadingSignal.Reading)giving).ImageBoundBytes, Is.Null, "a node that said none");
         var draining = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"draining":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That((((ReadingSignal.Reading)draining!).Draining, ((ReadingSignal.Reading)giving).Draining), Is.EqualTo((true, false)), "draining to upgrade; a node that said none is not");
+        var held = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"held":true,"contract":0,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
+        Assert.That((((ReadingSignal.Reading)held!).Held, ((ReadingSignal.Reading)giving).Held), Is.EqualTo((true, false)), "held by the edge for its contract; one it did not say of is not");
         Assert.That(r.SmallestMemoryBytes, Is.Null, "no smallest size named: every size");
         var keeping = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"smallestSize":"large","smallestMemoryBytes":34359738368,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That(((ReadingSignal.Reading)keeping!).SmallestMemoryBytes, Is.EqualTo(34359738368), "the floor of the smallest size it sells");
