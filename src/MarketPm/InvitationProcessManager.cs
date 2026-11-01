@@ -60,11 +60,7 @@ public sealed class InvitationProcessManager(IInvitationEvents events, PlatformA
                 if (_alignAgainAt is { } again && Now >= again) await AlignAgainAsync(ct);
                 if (!_aligned) continue;
                 // A full read may have left some behind it: they are read once those it brought are done.
-                if (_readFull && _mail.Waiting == 0 && _alignAgainAt is null)
-                {
-                    _mail.Reading();
-                    _alignAgainAt = Now + TimeSpan.FromSeconds(settings.AlignAgainSeconds);
-                }
+                if (_readFull && _mail.Waiting == 0 && _alignAgainAt is null) _alignAgainAt = Now + TimeSpan.FromSeconds(settings.AlignAgainSeconds);
                 try { Decide(ct); }
                 catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "invitation-pm: deciding failed"); }
             }
@@ -140,9 +136,10 @@ public sealed class InvitationProcessManager(IInvitationEvents events, PlatformA
             _alignAgainAt = Now + TimeSpan.FromSeconds(settings.RetrySeconds);
             return;
         }
-        _mail.Load(unsent, last: true);
-        _alignAgainAt = null;
+        // After a full read another follows, so the folding goes on: the read model may be behind on what settled meanwhile too.
         _readFull = unsent.Count >= InvitationMail.Page;
+        _mail.Load(unsent, last: !_readFull);
+        _alignAgainAt = null;
     }
 
     private void Decide(CancellationToken ct)
