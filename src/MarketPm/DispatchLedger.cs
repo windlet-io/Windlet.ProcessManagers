@@ -26,13 +26,19 @@ public sealed class DispatchLedger(TimeSpan resend, TimeSpan retry)
     /// <summary>Forgets what the state now shows, and what has lapsed.</summary>
     public void Align(Board board, DateTime now)
     {
-        foreach (var id in _until.Where(s => now >= s.Value).Select(s => s.Key).ToList()) _until.Remove(id);
-        foreach (var id in _failures.Where(f => now - f.Value.At >= LongestRetry + LongestRetry).Select(f => f.Key).ToList()) _failures.Remove(id);
+        Lapse(now);
         var queued = board.Orders.Where(o => !o.Placed).ToDictionary(o => o.Order, StringComparer.Ordinal);
         // A placement on a node the order has since been taken off (an earlier attempt's, answered late) holds nothing.
         foreach (var order in _placing.Values.Where(p => (!Sending(p) && (now - p.SentAt >= resend || !queued.ContainsKey(p.Order)))
                      || (queued.TryGetValue(p.Order, out var q) && q.Tried(p.NodeId))).Select(p => p.Order).ToList())
             _placing.Remove(order);
+    }
+
+    /// <summary>Forgets what has lapsed.</summary>
+    public void Lapse(DateTime now)
+    {
+        foreach (var id in _until.Where(s => now >= s.Value).Select(s => s.Key).ToList()) _until.Remove(id);
+        foreach (var id in _failures.Where(f => now - f.Value.At >= LongestRetry + LongestRetry).Select(f => f.Key).ToList()) _failures.Remove(id);
     }
 
     public bool SentRecently(MarketCommand command) => _until.ContainsKey(command.Id) || _sending.ContainsKey(command.Id);

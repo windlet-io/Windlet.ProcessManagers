@@ -61,9 +61,9 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
                 logger.LogError("list-unsent-invitations answered no invitations");
                 return null;
             }
-            return invitations.Select(i => (Workspace: i?["workspace_id"]?.GetValue<string>(), Invitation: i?["invitation_id"]?.GetValue<string>()))
+            return invitations.Select(i => (Workspace: i?["workspace_id"]?.GetValue<string>(), Invitation: i?["invitation_id"]?.GetValue<string>(), Expires: i?["expires_at"]?.GetValue<DateTime>().ToUniversalTime()))
                 .Where(i => !string.IsNullOrWhiteSpace(i.Workspace) && !string.IsNullOrWhiteSpace(i.Invitation))
-                .Select(i => new InvitationToEmail(i.Workspace!, i.Invitation!)).ToList();
+                .Select(i => new InvitationToEmail(i.Workspace!, i.Invitation!, i.Expires)).ToList();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)

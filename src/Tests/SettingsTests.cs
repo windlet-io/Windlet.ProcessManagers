@@ -35,7 +35,9 @@ public class SettingsTests
         Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:RetrySeconds must be at least 1" }));
         (settings.RetrySeconds, settings.ReadingsExchange) = (5, " ");
         Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:ReadingsExchange is empty" }));
-        (settings.ReadingsExchange, settings.InvitationEmailsPerDay, settings.InvitationRealignMinutes) = ("windlet-readings", 0, 0);
-        Assert.That(settings.Problems(), Is.EquivalentTo(new[] { "ProcessManager:InvitationEmailsPerDay must be at least 1", "ProcessManager:InvitationRealignMinutes must be at least 1" }));
+        (settings.ReadingsExchange, settings.InvitationEmailsPerDay) = ("windlet-readings", 0);
+        Assert.That(settings.Problems(), Is.Empty, "the invitation emails are off: their settings stop nothing");
+        settings.InvitationEmailsEnabled = true;
+        Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:InvitationEmailsPerDay must be at least 1" }));
     }
 }

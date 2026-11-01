@@ -45,10 +45,8 @@ public sealed class MarketPmSettings
     public bool DispatchEnabled { get; set; } = false;
     /// <summary>Off: invitation-pm reads and sends nothing. On once the platform has its sending domain and key.</summary>
     public bool InvitationEmailsEnabled { get; set; } = false;
-    /// <summary>The most different invitations emailed in a day: a flood waits for the next day's alignment.</summary>
+    /// <summary>The most different invitations emailed in a day: a flood waits for the next day.</summary>
     public int InvitationEmailsPerDay { get; set; } = 200;
-    /// <summary>How often the unsent are read again: what a failure that decided nothing left, which only time can retry.</summary>
-    public int InvitationRealignMinutes { get; set; } = 15;
 
     public MarketRules Rules => new(
         TimeSpan.FromSeconds(NodeSilenceSeconds), TimeSpan.FromSeconds(StopGraceSeconds), TimeSpan.FromSeconds(QueueWaitSeconds),
@@ -69,9 +67,10 @@ public sealed class MarketPmSettings
                  {
                      ("AlignAgainSeconds", AlignAgainSeconds), ("NodeSilenceSeconds", NodeSilenceSeconds), ("StopGraceSeconds", StopGraceSeconds),
                      ("QueueWaitSeconds", QueueWaitSeconds), ("PulseFreshSeconds", PulseFreshSeconds), ("ResendSeconds", ResendSeconds),
-                     ("RetrySeconds", RetrySeconds), ("InvitationEmailsPerDay", InvitationEmailsPerDay), ("InvitationRealignMinutes", InvitationRealignMinutes)
+                     ("RetrySeconds", RetrySeconds)
                  })
             if (value < 1) problems.Add($"ProcessManager:{name} must be at least 1");
+        if (InvitationEmailsEnabled && InvitationEmailsPerDay < 1) problems.Add("ProcessManager:InvitationEmailsPerDay must be at least 1");
         return problems;
     }
 }

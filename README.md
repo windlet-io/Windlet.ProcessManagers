@@ -62,13 +62,16 @@ goes stale), a dropped queue (a reading sent meanwhile is gone) or market-pm's o
 
 ## invitation-pm (`src/MarketPm/InvitationProcessManager.cs`, in market-pm's host)
 
-Every invitation to a workspace is emailed. It learns of one from `MemberInvitedV1` on a live subscription filtered to
-`WindletAccounting-Collaborating-*`, and from `list-unsent-invitations` on the platform's tenant each time that subscription is
-confirmed and every `InvitationRealignMinutes`: what was invited while it was down, or not sent for a failure that decided nothing.
-That timer is the one thing here on a clock, because only time can retry a provider that decided nothing. Its only output is
-`send-invitation-email`, naming itself (`X-On-Behalf-Of: system:invitation-pm`); Accounting owns the provider and records what came
-of it. It sends one per invitation within ten minutes and at most `InvitationEmailsPerDay` different invitations a day. It reads and
-sends nothing until `InvitationEmailsEnabled`, which goes on once the platform has its sending domain and key.
+Every invitation to a workspace is emailed. Its loop is market-pm's: `MemberInvitedV1` and what settles an invitation on a live
+subscription filtered to `WindletAccounting-Collaborating-*`, and `list-unsent-invitations` on the platform's tenant when that
+subscription is confirmed and once more a little later (`AlignSettleSeconds`, `AlignAgainSeconds`), for what was invited while it was
+down. An invitation waits until its email is recorded as sent or refused, it is joined, declined or cancelled, its workspace closes or
+it expires. Its only output is `send-invitation-email`, sent in the background and naming itself (`X-On-Behalf-Of:
+system:invitation-pm`); Accounting owns the provider and records what came of it. A command taken with nothing recorded is sent again
+after ten minutes, since a provider that decided nothing records nothing, and one the API did not take after `RetrySeconds`, doubled
+on each failure in a row up to an hour. At most `InvitationEmailsPerDay` different invitations go out a day, counted by this process,
+so a restart starts the count again; the rest wait for the next day. It reads and sends nothing until `InvitationEmailsEnabled`, which
+goes on once the platform has its sending domain and key.
 
 ## Settings
 
@@ -77,8 +80,7 @@ The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey`
 `ReadingsExchange` (`windlet-readings`), `AlignSettleSeconds` (2: what happened just before the confirmation reaches the
 board, the read model, a moment late), `AlignAgainSeconds` (15), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30),
 `QueueWaitSeconds` (900), `PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `DispatchEnabled` (off: it
-decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200), `InvitationRealignMinutes`
-(15). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
+decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
 `BUS_LINK` every Windlet component is given, from the environment (the testbed's local ones in
 `appsettings.Development.json`, as every Windlet component has them). It refuses to start without the API, its
 credential, the event store and the broker. One replica runs it.
