@@ -7,7 +7,8 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// The platform API, with the platform's credential (<c>X-Api-Key</c>): get-market-board on the platform's tenant, and the
-/// market's commands on each account's route, naming market-pm as who each is for (<c>X-On-Behalf-Of: system:market-pm</c>).
+/// market's commands on each account's route, naming market-pm as who each is for (<c>X-On-Behalf-Of: system:market-pm</c>);
+/// list-unsent-invitations on the platform's tenant, and send-invitation-email naming the invitation process manager.
 /// A read that fails is null, never an empty market; a send that fails is false, logged, and tried again once the retry window passes.
 /// </summary>
 public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, MarketPmSettings settings, TimeProvider clock, ILogger<PlatformApiClient> logger)
@@ -40,7 +41,39 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
         }
     }
 
-    public async Task<bool> SendAsync(MarketCommand command, CancellationToken ct)
+    /// <summary>The invitations still waiting whose email was neither sent nor refused; null when the read fails, never an empty list.</summary>
+    public async Task<IReadOnlyList<InvitationToEmail>?> ListUnsentInvitationsAsync(CancellationToken ct)
+    {
+        var url = $"{settings.BaasApiUrl.TrimEnd('/')}/api/best/tenants/{Uri.EscapeDataString(settings.PlatformTenantId)}/queries/list-unsent-invitations";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("X-Api-Key", settings.BaasApiKey);
+            using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogError("list-unsent-invitations: HTTP {Status}", (int)response.StatusCode);
+                return null;
+            }
+            var invitations = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))?["invitations"]?.AsArray();
+            if (invitations is null)
+            {
+                logger.LogError("list-unsent-invitations answered no invitations");
+                return null;
+            }
+            return invitations.Select(i => (Workspace: i?["workspace_id"]?.GetValue<string>(), Invitation: i?["invitation_id"]?.GetValue<string>()))
+                .Where(i => !string.IsNullOrWhiteSpace(i.Workspace) && !string.IsNullOrWhiteSpace(i.Invitation))
+                .Select(i => new InvitationToEmail(i.Workspace!, i.Invitation!)).ToList();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogError("list-unsent-invitations failed: {Message}", ex.GetBaseException().Message);
+            return null;
+        }
+    }
+
+    public async Task<bool> SendAsync(MarketCommand command, CancellationToken ct, string sender = Sender)
     {
         var url = $"{settings.BaasApiUrl.TrimEnd('/')}/api/best/tenants/{Uri.EscapeDataString(command.TenantId)}/commands";
         var envelope = new JsonObject
@@ -61,7 +94,7 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
                 Content = new StringContent(envelope.ToJsonString(), Encoding.UTF8, "application/cloudevents+json")
             };
             request.Headers.Add("X-Api-Key", settings.BaasApiKey);
-            request.Headers.Add("X-On-Behalf-Of", Sender);
+            request.Headers.Add("X-On-Behalf-Of", sender);
             using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(request, ct);
             if (response.StatusCode == HttpStatusCode.Created) return true;
             logger.LogError("{Schema} for {Tenant} ({Id}) answered HTTP {Status}: {Body}", command.Schema, command.TenantId, command.Id, (int)response.StatusCode,

@@ -10,6 +10,7 @@ public class SettingsTests
     {
         var settings = new MarketPmSettings();
         Assert.That(settings.DispatchEnabled, Is.False);
+        Assert.That(settings.InvitationEmailsEnabled, Is.False);
         Assert.That(settings.Problems(), Is.EquivalentTo(new[]
         {
             "ProcessManager:BaasApiUrl is not an absolute URL", "ProcessManager:BaasApiKey is not set", "EVENTSTORE_LINK is not set", "BUS_LINK is not set"
@@ -34,5 +35,7 @@ public class SettingsTests
         Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:RetrySeconds must be at least 1" }));
         (settings.RetrySeconds, settings.ReadingsExchange) = (5, " ");
         Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:ReadingsExchange is empty" }));
+        (settings.ReadingsExchange, settings.InvitationEmailsPerDay, settings.InvitationRealignMinutes) = ("windlet-readings", 0, 0);
+        Assert.That(settings.Problems(), Is.EquivalentTo(new[] { "ProcessManager:InvitationEmailsPerDay must be at least 1", "ProcessManager:InvitationRealignMinutes must be at least 1" }));
     }
 }
