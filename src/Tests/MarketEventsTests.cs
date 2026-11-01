@@ -129,6 +129,8 @@ public class MarketEventsTests
         var bounded = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"imageBoundBytes":26843545600,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That(((ReadingSignal.Reading)bounded!).ImageBoundBytes, Is.EqualTo(26843545600), "the most an order's image may take on it");
         Assert.That(((ReadingSignal.Reading)giving).ImageBoundBytes, Is.Null, "a node that said none");
+        var offering = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"jobNetwork":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
+        Assert.That((((ReadingSignal.Reading)offering!).JobNetwork, ((ReadingSignal.Reading)giving).JobNetwork), Is.EqualTo((true, false)), "offers a network; a node that said none does not");
         var draining = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"draining":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That((((ReadingSignal.Reading)draining!).Draining, ((ReadingSignal.Reading)giving).Draining), Is.EqualTo((true, false)), "draining to upgrade; a node that said none is not");
         var held = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"held":true,"contract":0,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
@@ -175,6 +177,10 @@ public class MarketEventsTests
         Assert.That(Read("JobQueuedV4", Order, floors, Meta("o-1", "BUYER")),
             Is.EqualTo(new MarketChange.OrderQueued(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", null, null, null, null, null, null, 100 * Gb, ImageBytes: 9_050_000_000L))),
             "the fourth version adds the image's size");
+        floors["Network"] = "sites";
+        Assert.That(Read("JobQueuedV6", Order, floors, Meta("o-1", "BUYER")),
+            Is.EqualTo(new MarketChange.OrderQueued(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", null, null, null, null, null, null, 100 * Gb, ImageBytes: 9_050_000_000L, Network: "sites"))),
+            "the sixth version adds the network");
         Assert.That(Read("JobPlacedV2", Order, new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0", ["DiskBytes"] = 100 * Gb, ["PlacedAt"] = "2026-10-24T07:59:50Z" }, Meta("o-1", "buyer")),
             Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)));
     }

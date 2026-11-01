@@ -28,6 +28,12 @@ public static class Fit
     /// </summary>
     public static bool HoldsImage(BoardNode node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
 
+    /// <summary>
+    /// Whether a node gives an order the network it asked for (spec#211): any node for an order that asked for none; for one that did, only
+    /// a node whose readings said it offers one. A node that said nothing offers nothing. The same as Windlet.Api's Placement.
+    /// </summary>
+    public static bool GivesNetwork(BoardNode node, string? network) => network is null || node.JobNetwork;
+
     public static bool HasDisk(BoardNode node, long? diskBytes, long held = 0) =>
         diskBytes is not > 0 || node.FreeDiskBytes is not { } free || free - held >= diskBytes;
 

@@ -302,6 +302,17 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void An_order_that_asked_for_a_network_goes_only_to_a_node_that_offers_one_and_one_that_asked_for_none_goes_anywhere()
+    {
+        var sites = Queued() with { Network = "sites" };
+        Assert.That(Decide(Of([sites], [Node("n-1")])), Is.Empty, "a node that said nothing offers nothing");
+
+        var place = Decide(Of([sites], [Node("n-1"), Node("n-2") with { JobNetwork = true }])).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
+        Assert.That(Schemas(Decide(Of([Queued()], [Node("n-1")]))), Is.EqualTo(new[] { "place-job" }));
+    }
+
+    [Test]
     public void An_order_goes_only_to_a_node_whose_image_bound_holds_its_image_and_one_that_set_none_takes_any()
     {
         var image = Queued() with { ImageBytes = 9_050_000_000L };
