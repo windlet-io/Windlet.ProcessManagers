@@ -43,6 +43,7 @@ internal static class Program
             options.SingleLine = true;
             options.TimestampFormat = "yyyy-MM-dd HH:mm:ss ";
         });
+        builder.Logging.AddShippedLogs();
         builder.Logging.AddFilter("Microsoft.*", LogLevel.Error);
         builder.Logging.AddFilter("System.Net.Http.*", LogLevel.Error);
         builder.Logging.AddFilter("Polly", LogLevel.Warning);
