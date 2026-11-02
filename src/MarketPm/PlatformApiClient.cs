@@ -65,7 +65,7 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
                 .Where(r => !string.IsNullOrWhiteSpace(r.Account) && !string.IsNullOrWhiteSpace(r.Reply))
                 .Select(r => new SupportReplyToEmail(r.Account!, r.Reply!, r.Posted + SupportReplyToEmail.Within)).ToList();
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or FormatException && !ct.IsCancellationRequested)
+        catch (Exception e) when (!ct.IsCancellationRequested)
         {
             logger.LogError("list-unsent-support-replies: {Reason}", e.GetBaseException().Message);
             return null;

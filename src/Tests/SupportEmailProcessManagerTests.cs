@@ -128,6 +128,19 @@ public class SupportEmailProcessManagerTests
     }
 
     [Test]
+    public async Task A_read_rejected_by_the_resilience_handler_is_a_failed_read_never_a_crash()
+    {
+        var api = new PlatformApiClient(new Factory(new Rejecting()), _settings, _clock, NullLogger<PlatformApiClient>.Instance);
+        Assert.That(await api.ListUnsentSupportRepliesAsync(CancellationToken.None), Is.Null);
+    }
+
+    private sealed class Rejecting : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new Polly.Timeout.TimeoutRejectedException();
+    }
+
+    [Test]
     public async Task Off_until_the_platform_has_its_sending_domain_it_reads_and_sends_nothing()
     {
         _settings.InvitationEmailsEnabled = false;
