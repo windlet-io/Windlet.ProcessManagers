@@ -313,6 +313,20 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void An_order_that_asked_for_a_port_goes_only_to_a_node_that_offers_ports_and_a_network_alone_is_not_enough()
+    {
+        var port = Queued() with { Port = 8080 };
+        Assert.That(Decide(Of([port], [Node("n-1"), Node("n-2") with { JobNetwork = true }])), Is.Empty, "a node that said nothing offers none, whatever else it offers");
+
+        var place = Decide(Of([port], [Node("n-1"), Node("n-2") with { JobPort = true }])).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
+
+        var both = Queued() with { Port = 8080, Network = "sites" };
+        Assert.That(Decide(Of([both], [Node("n-1") with { JobPort = true }])), Is.Empty, "it asked for a network too");
+        Assert.That(Schemas(Decide(Of([both], [Node("n-1") with { JobPort = true, JobNetwork = true }]))), Is.EqualTo(new[] { "place-job" }));
+    }
+
+    [Test]
     public void An_order_goes_only_to_a_node_whose_image_bound_holds_its_image_and_one_that_set_none_takes_any()
     {
         var image = Queued() with { ImageBytes = 9_050_000_000L };

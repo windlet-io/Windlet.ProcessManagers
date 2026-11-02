@@ -34,6 +34,13 @@ public static class Fit
     /// </summary>
     public static bool GivesNetwork(BoardNode node, string? network) => network is null || node.JobNetwork;
 
+    /// <summary>
+    /// Whether a node gives an order the port it asked for (spec#211): any node for an order that asked for none; for one that did, only a
+    /// node whose readings said it offers ports, which it says while it holds its tunnel to the gateway. A node that said nothing offers none.
+    /// The same as Windlet.Api's Placement.
+    /// </summary>
+    public static bool GivesPort(BoardNode node, int? port) => port is null || node.JobPort;
+
     public static bool HasDisk(BoardNode node, long? diskBytes, long held = 0) =>
         diskBytes is not > 0 || node.FreeDiskBytes is not { } free || free - held >= diskBytes;
 

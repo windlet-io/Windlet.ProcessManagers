@@ -49,6 +49,7 @@ public static class MarketEvents
         ["JobQueuedV3"] = Queued,
         ["JobQueuedV4"] = Queued,
         ["JobQueuedV6"] = Queued,
+        ["JobQueuedV7"] = Queued,
         ["JobPlacedV1"] = Placed,
         ["JobPlacedV2"] = Placed,
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
@@ -84,7 +85,7 @@ public static class MarketEvents
     /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
-        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network")));
+        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port")));
 
     private static MarketChange? Placed(string id, string? tenant, JsonElement d, DateTime applies) =>
         Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;
@@ -165,7 +166,7 @@ public abstract record ReadingSignal
     /// (spec#134; each false when it said none).
     /// </summary>
     public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null, long? FreeDiskBytes = null,
-        long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false) : ReadingSignal;
+        long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
     public sealed record Pulse(DateTime At) : ReadingSignal;
@@ -193,7 +194,8 @@ public abstract record ReadingSignal
                         o["imageBoundBytes"] is JsonValue image && image.TryGetValue<long>(out var bound) ? bound : null,
                         o["draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
                         o["held"] is JsonValue holds && holds.TryGetValue<bool>(out var held) && held,
-                        o["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork)
+                        o["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
+                        o["jobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort)
                     : null;
             return null;
         }
