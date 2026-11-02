@@ -41,6 +41,37 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
         }
     }
 
+    /// <summary>The answers whose email was neither sent nor refused, posted within the week; null when the read fails, never an empty list.</summary>
+    public async Task<IReadOnlyList<SupportReplyToEmail>?> ListUnsentSupportRepliesAsync(CancellationToken ct)
+    {
+        var url = $"{settings.BaasApiUrl.TrimEnd('/')}/api/best/tenants/{Uri.EscapeDataString(settings.PlatformTenantId)}/queries/list-unsent-support-replies";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("X-Api-Key", settings.BaasApiKey);
+            using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogError("list-unsent-support-replies: HTTP {Status}", (int)response.StatusCode);
+                return null;
+            }
+            var replies = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))?["replies"]?.AsArray();
+            if (replies is null)
+            {
+                logger.LogError("list-unsent-support-replies: the answer names no replies");
+                return null;
+            }
+            return replies.Select(r => (Account: r?["account"]?.GetValue<string>(), Reply: r?["reply_id"]?.GetValue<string>(), Posted: r?["posted_at"]?.GetValue<DateTime>().ToUniversalTime()))
+                .Where(r => !string.IsNullOrWhiteSpace(r.Account) && !string.IsNullOrWhiteSpace(r.Reply))
+                .Select(r => new SupportReplyToEmail(r.Account!, r.Reply!, r.Posted + SupportReplyToEmail.Within)).ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or FormatException && !ct.IsCancellationRequested)
+        {
+            logger.LogError("list-unsent-support-replies: {Reason}", e.GetBaseException().Message);
+            return null;
+        }
+    }
+
     /// <summary>The invitations still waiting whose email was neither sent nor refused; null when the read fails, never an empty list.</summary>
     public async Task<IReadOnlyList<InvitationToEmail>?> ListUnsentInvitationsAsync(CancellationToken ct)
     {

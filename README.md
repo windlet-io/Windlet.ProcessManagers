@@ -76,6 +76,15 @@ on each failure in a row up to an hour. At most `InvitationEmailsPerDay` differe
 so a restart starts the count again; the rest wait for the next day. It reads and sends nothing until `InvitationEmailsEnabled`, which
 goes on once the platform has its sending domain and key.
 
+## support-email-pm (`src/MarketPm/SupportEmailProcessManager.cs`, in market-pm's host)
+
+Every answer to a person is emailed, through the same loop (`EmailProcessManager`, `EmailQueue`). `SupportReplyPostedV3` and what settles it
+on a live subscription filtered to `WindletAccounting-ManagingAccount-*`, and `list-unsent-support-replies` on the platform's tenant when that
+subscription is confirmed and once more a little later. An answer waits until its email is recorded as sent or refused, its account closes or
+a week has passed since it was posted. Its only output is `send-support-reply-email`, naming itself (`X-On-Behalf-Of: system:support-email-pm`),
+with an id made from the answer; at most `SupportEmailsPerDay` different answers go out a day. It goes on and off with invitation-pm, on
+`InvitationEmailsEnabled`, since what that says is whether the platform has its sending domain.
+
 ## Settings
 
 The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey` and so on): `BaasApiUrl`, `BaasApiKey`
@@ -83,7 +92,7 @@ The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey`
 `ReadingsExchange` (`windlet-readings`), `AlignSettleSeconds` (2: what happened just before the confirmation reaches the
 board, the read model, a moment late), `AlignAgainSeconds` (15), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30),
 `QueueWaitSeconds` (900), `PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `DispatchEnabled` (off: it
-decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
+decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200), `SupportEmailsPerDay` (200). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
 `BUS_LINK` every Windlet component is given, from the environment (the testbed's local ones in
 `appsettings.Development.json`, as every Windlet component has them). It refuses to start without the API, its
 credential, the event store and the broker. One replica runs it.

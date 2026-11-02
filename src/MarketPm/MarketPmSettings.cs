@@ -43,10 +43,12 @@ public sealed class MarketPmSettings
     public int RetrySeconds { get; set; } = 5;
     /// <summary>Off: it decides, logs what it would send, and sends nothing. On only at cut-over.</summary>
     public bool DispatchEnabled { get; set; } = false;
-    /// <summary>Off: invitation-pm reads and sends nothing. On once the platform has its sending domain and key.</summary>
+    /// <summary>Off: invitation-pm and support-email-pm read and send nothing. On once the platform has its sending domain and key.</summary>
     public bool InvitationEmailsEnabled { get; set; } = false;
     /// <summary>The most different invitations emailed in a day: a flood waits for the next day.</summary>
     public int InvitationEmailsPerDay { get; set; } = 200;
+    /// <summary>The most different answers emailed in a day: a flood waits for the next day.</summary>
+    public int SupportEmailsPerDay { get; set; } = 200;
 
     public MarketRules Rules => new(
         TimeSpan.FromSeconds(NodeSilenceSeconds), TimeSpan.FromSeconds(StopGraceSeconds), TimeSpan.FromSeconds(QueueWaitSeconds),
@@ -71,6 +73,7 @@ public sealed class MarketPmSettings
                  })
             if (value < 1) problems.Add($"ProcessManager:{name} must be at least 1");
         if (InvitationEmailsEnabled && InvitationEmailsPerDay < 1) problems.Add("ProcessManager:InvitationEmailsPerDay must be at least 1");
+        if (InvitationEmailsEnabled && SupportEmailsPerDay < 1) problems.Add("ProcessManager:SupportEmailsPerDay must be at least 1");
         return problems;
     }
 }
