@@ -65,6 +65,7 @@ public static class MarketEvents
         {
             "JobStarted" => new MarketChange.OrderStarted(id, At(d, "ReportedAt", applies)),
             "JobFinished" or "JobStopped" => new MarketChange.OrderEnded(id, true),
+            "JobFailed" => new MarketChange.OrderEnded(id, OutputFollows(d)),
             { } fact when EndingFacts.Contains(fact) => new MarketChange.OrderEnded(id),
             _ => null
         },
@@ -121,6 +122,22 @@ public static class MarketEvents
         : null;
 
     private static string? Lower(string? value) => value?.Trim().ToLowerInvariant();
+
+    /// <summary>The node says a failed job's output still comes: on the fact it told, as the market and the Synchroniser read it.</summary>
+    private static bool OutputFollows(JsonElement data)
+    {
+        if (Text(data, "Fact") is not { } fact) return false;
+        try
+        {
+            using var told = JsonDocument.Parse(fact);
+            return told.RootElement.ValueKind == JsonValueKind.Object && told.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object
+                && d.TryGetProperty("output_follows", out var follows) && follows.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     private static string? Text(JsonElement o, string name) =>
         o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
