@@ -41,6 +41,9 @@ public static class Fit
     /// </summary>
     public static bool GivesPort(BoardNode node, int? port) => port is null || node.JobPort;
 
+    /// <summary>Whether a node gives an order the landing it asked for (spec#218): any node for an order that did not ask; for one that did, only a node whose readings say it does.</summary>
+    public static bool GivesLand(BoardNode node, bool land) => !land || node.JobLand;
+
     public static bool HasDisk(BoardNode node, long? diskBytes, long held = 0) =>
         diskBytes is not > 0 || node.FreeDiskBytes is not { } free || free - held >= diskBytes;
 

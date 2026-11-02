@@ -8,6 +8,8 @@ namespace Windlet.ProcessManagers.MarketPm;
 public abstract record MarketChange
 {
     public sealed record OrderQueued(BoardOrder Order) : MarketChange;
+    /// <summary>It asked to land its results (spec#218): its node must offer that.</summary>
+    public sealed record OrderLands(string Order) : MarketChange;
     public sealed record OrderPlaced(string Order, string NodeId, string Device, DateTime? At = null, long? DiskBytes = null) : MarketChange;
     public sealed record OrderStarted(string Order, DateTime At) : MarketChange;
     /// <summary>Its node failed it before it started: queued again as this attempt, never to be placed on that node again.</summary>
@@ -50,6 +52,7 @@ public static class MarketEvents
         ["JobQueuedV4"] = Queued,
         ["JobQueuedV6"] = Queued,
         ["JobQueuedV7"] = Queued,
+        ["LandingAskedV1"] = (id, _, _, _) => new MarketChange.OrderLands(id),
         ["JobPlacedV1"] = Placed,
         ["JobPlacedV2"] = Placed,
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
@@ -166,7 +169,7 @@ public abstract record ReadingSignal
     /// (spec#134; each false when it said none).
     /// </summary>
     public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null, long? FreeDiskBytes = null,
-        long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false) : ReadingSignal;
+        long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
     public sealed record Pulse(DateTime At) : ReadingSignal;
@@ -195,7 +198,8 @@ public abstract record ReadingSignal
                         o["draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,
                         o["held"] is JsonValue holds && holds.TryGetValue<bool>(out var held) && held,
                         o["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
-                        o["jobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort)
+                        o["jobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
+                        o["jobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand)
                     : null;
             return null;
         }

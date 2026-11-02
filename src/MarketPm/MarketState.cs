@@ -45,7 +45,7 @@ public sealed class MarketState
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
             _nodes[node.NodeId] = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
-                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, SmallestMemoryBytes = was.SmallestMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining, Held = was.Held, JobNetwork = was.JobNetwork, JobPort = was.JobPort }
+                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, SmallestMemoryBytes = was.SmallestMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining, Held = was.Held, JobNetwork = was.JobNetwork, JobPort = was.JobPort, JobLand = was.JobLand }
                 : node;
     }
 
@@ -57,6 +57,8 @@ public sealed class MarketState
             case MarketChange.OrderQueued q:
                 if (_gone.ContainsKey(q.Order.Order)) return false;
                 return _orders.TryAdd(q.Order.Order, q.Order);
+            case MarketChange.OrderLands l:
+                return Change(l.Order, o => o with { Land = true });
             case MarketChange.OrderPlaced p:
                 // A placement on a node that failed the order is an earlier attempt's, replayed after the board showed it queued again.
                 return Change(p.Order, o => o.Tried(p.NodeId) ? o : o with { NodeId = p.NodeId, Device = p.Device, PlacedAt = p.At ?? o.PlacedAt, DiskBytes = p.DiskBytes ?? o.DiskBytes });
@@ -114,7 +116,7 @@ public sealed class MarketState
     {
         if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
         if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
-        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, SmallestMemoryBytes = reading.SmallestMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held, JobNetwork = reading.JobNetwork, JobPort = reading.JobPort };
+        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, SmallestMemoryBytes = reading.SmallestMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held, JobNetwork = reading.JobNetwork, JobPort = reading.JobPort, JobLand = reading.JobLand };
         return true;
     }
 

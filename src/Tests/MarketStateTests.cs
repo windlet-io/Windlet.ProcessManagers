@@ -227,10 +227,13 @@ public class MarketStateTests
         json["orders"]![0]!["network"] = "sites";
         json["nodes"]![0]!["job_port"] = true;
         json["orders"]![0]!["port"] = 8080;
+        json["nodes"]![0]!["job_land"] = true;
+        json["orders"]![0]!["land"] = true;
         var board = Board.Parse(json.ToJsonString(), out _)!;
         Assert.That((board.Orders[0].ImageBytes, board.Nodes[0].ImageBoundBytes, board.Nodes[0].Draining), Is.EqualTo(((long?)9 * Gb, (long?)25 * Gb, true)));
         Assert.That((board.Orders[0].Network, board.Nodes[0].JobNetwork), Is.EqualTo(("sites", true)));
         Assert.That((board.Orders[0].Port, board.Nodes[0].JobPort), Is.EqualTo(((int?)8080, true)));
+        Assert.That((board.Orders[0].Land, board.Nodes[0].JobLand), Is.EqualTo((true, true)));
         Assert.That(board.Nodes[0].Held, Is.True, "the board's hold, as the edge reads it");
         Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));

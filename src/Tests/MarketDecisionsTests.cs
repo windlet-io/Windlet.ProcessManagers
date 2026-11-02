@@ -315,6 +315,11 @@ public class MarketDecisionsTests
     [Test]
     public void An_order_that_asked_for_a_port_goes_only_to_a_node_that_offers_ports_and_a_network_alone_is_not_enough()
     {
+        var lands = Queued() with { Land = true };
+        Assert.That(Decide(Of([lands], [Node("n-1")])), Is.Empty, "no node offers landing");
+        Assert.That(Schemas(Decide(Of([lands], [Node("n-1") with { JobLand = true }]))), Is.EqualTo(new[] { "place-job" }));
+        Assert.That(Schemas(Decide(Of([Queued()], [Node("n-1")]))), Is.EqualTo(new[] { "place-job" }), "an order that did not ask goes anywhere");
+
         var port = Queued() with { Port = 8080 };
         Assert.That(Decide(Of([port], [Node("n-1"), Node("n-2") with { JobNetwork = true }])), Is.Empty, "a node that said nothing offers none, whatever else it offers");
 

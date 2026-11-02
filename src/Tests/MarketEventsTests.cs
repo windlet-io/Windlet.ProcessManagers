@@ -131,6 +131,8 @@ public class MarketEventsTests
         Assert.That(((ReadingSignal.Reading)giving).ImageBoundBytes, Is.Null, "a node that said none");
         var offering = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"jobNetwork":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That((((ReadingSignal.Reading)offering!).JobNetwork, ((ReadingSignal.Reading)giving).JobNetwork), Is.EqualTo((true, false)), "offers a network; a node that said none does not");
+        var lands = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"jobLand":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
+        Assert.That(((ReadingSignal.Reading)lands!).JobLand, Is.True);
         var ports = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"jobPort":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That((((ReadingSignal.Reading)ports!).JobPort, ((ReadingSignal.Reading)giving).JobPort), Is.EqualTo((true, false)), "offers ports; a node that said none does not");
         var draining = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"draining":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
