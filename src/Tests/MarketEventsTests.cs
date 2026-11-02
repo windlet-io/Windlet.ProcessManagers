@@ -28,6 +28,18 @@ public class MarketEventsTests
     }
 
     [Test]
+    public void A_job_queued_on_its_eighth_version_is_the_order_that_lands_as_one_fact_so_no_decision_reads_it_without()
+    {
+        var change = Read("JobQueuedV8", Order, new JsonObject
+        {
+            ["TenantId"] = "Buyer", ["Size"] = "large", ["Image"] = "x/y:1", ["MemoryBytes"] = 32 * Gb, ["ComputeApi"] = "cuda", ["ComputeVersion"] = "12.8", ["DiskBytes"] = 50 * Gb, ["Port"] = 8080, ["Land"] = true,
+            ["PricePerSecond"] = 0.001, ["Currency"] = "EUR", ["QueuedAt"] = "2026-10-24T07:59:50Z"
+        }, Meta("o-1", "BUYER"));
+        var queued = ((MarketChange.OrderQueued)change!).Order;
+        Assert.That((queued.Land, queued.Port, queued.DiskBytes), Is.EqualTo((true, (int?)8080, (long?)50 * Gb)));
+    }
+
+    [Test]
     public void A_job_queued_on_its_second_version_is_the_order_with_its_host_memory_floor_too()
     {
         var floors = new JsonObject

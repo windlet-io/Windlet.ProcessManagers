@@ -57,8 +57,6 @@ public sealed class MarketState
             case MarketChange.OrderQueued q:
                 if (_gone.ContainsKey(q.Order.Order)) return false;
                 return _orders.TryAdd(q.Order.Order, q.Order);
-            case MarketChange.OrderLands l:
-                return Change(l.Order, o => o with { Land = true });
             case MarketChange.OrderPlaced p:
                 // A placement on a node that failed the order is an earlier attempt's, replayed after the board showed it queued again.
                 return Change(p.Order, o => o.Tried(p.NodeId) ? o : o with { NodeId = p.NodeId, Device = p.Device, PlacedAt = p.At ?? o.PlacedAt, DiskBytes = p.DiskBytes ?? o.DiskBytes });

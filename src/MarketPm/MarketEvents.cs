@@ -8,8 +8,6 @@ namespace Windlet.ProcessManagers.MarketPm;
 public abstract record MarketChange
 {
     public sealed record OrderQueued(BoardOrder Order) : MarketChange;
-    /// <summary>It asked to land its results (spec#218): its node must offer that.</summary>
-    public sealed record OrderLands(string Order) : MarketChange;
     public sealed record OrderPlaced(string Order, string NodeId, string Device, DateTime? At = null, long? DiskBytes = null) : MarketChange;
     public sealed record OrderStarted(string Order, DateTime At) : MarketChange;
     /// <summary>Its node failed it before it started: queued again as this attempt, never to be placed on that node again.</summary>
@@ -52,7 +50,7 @@ public static class MarketEvents
         ["JobQueuedV4"] = Queued,
         ["JobQueuedV6"] = Queued,
         ["JobQueuedV7"] = Queued,
-        ["LandingAskedV1"] = (id, _, _, _) => new MarketChange.OrderLands(id),
+        ["JobQueuedV8"] = Queued,
         ["JobPlacedV1"] = Placed,
         ["JobPlacedV2"] = Placed,
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
@@ -85,10 +83,10 @@ public static class MarketEvents
         ["NodeRetiredV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "retired", false)
     };
 
-    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth.</summary>
+    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
-        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port")));
+        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port"), Land: d.TryGetProperty("Land", out var land) && land.ValueKind == JsonValueKind.True));
 
     private static MarketChange? Placed(string id, string? tenant, JsonElement d, DateTime applies) =>
         Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;
