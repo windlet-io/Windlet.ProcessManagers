@@ -62,20 +62,20 @@ public class SupportEmailProcessManagerTests
     {
         var signal = Posted();
         Assert.That(SupportEmailEvents.Read(signal.Type, signal.Data, signal.Metadata),
-            Is.EqualTo(new EmailChange.Asked(new SupportReplyToEmail(Account, Reply, Now + SupportReplyToEmail.Within))));
+            Is.EqualTo(new DueChange.Asked(new SupportReplyToEmail(Account, Reply, Now + SupportReplyToEmail.Within))));
     }
 
     [TestCase("SupportReplyEmailedV1")]
     [TestCase("SupportReplyEmailRejectedV1")]
     public void What_came_of_the_email_settles_it(string type) =>
-        Assert.That(SupportEmailEvents.Read(type, Bytes($$"""{"ReplyId":"{{Reply}}"}"""), Bytes("{}")), Is.EqualTo(new EmailChange.Settled(Reply)));
+        Assert.That(SupportEmailEvents.Read(type, Bytes($$"""{"ReplyId":"{{Reply}}"}"""), Bytes("{}")), Is.EqualTo(new DueChange.Settled(Reply)));
 
     [Test]
     public void An_account_closed_settles_what_waited_on_it_and_any_other_event_or_a_message_changes_nothing()
     {
         Assert.Multiple(() =>
         {
-            Assert.That(SupportEmailEvents.Read("AccountClosedV1", Bytes("{}"), Bytes($$"""{"$correlationId":"{{Account}}"}""")), Is.EqualTo(new EmailChange.OwnerClosed(Account)));
+            Assert.That(SupportEmailEvents.Read("AccountClosedV1", Bytes("{}"), Bytes($$"""{"$correlationId":"{{Account}}"}""")), Is.EqualTo(new DueChange.OwnerClosed(Account)));
             Assert.That(SupportEmailEvents.Read("FeedbackSubmittedV2", Bytes($$"""{"FeedbackId":"{{Reply}}"}"""), Bytes("{}")), Is.Null);
             Assert.That(SupportEmailEvents.Read("SupportReplyPostedV2", Bytes($$"""{"ReplyId":"{{Reply}}"}"""), Bytes("{}")), Is.Null, "an answer from before answers were emailed");
             Assert.That(SupportEmailEvents.Read("SupportReplyPostedV3", Bytes("not json"), Bytes("{}")), Is.Null);
@@ -108,7 +108,7 @@ public class SupportEmailProcessManagerTests
 
         _events.Raise(new MarketSignal.Event("SupportReplyEmailedV1", "s", Bytes($$"""{"ReplyId":"{{Reply}}"}"""), Bytes("{}")));
         await Task.Delay(50);
-        _clock.Advance(EmailQueue.Resend);
+        _clock.Advance(DueQueue.Resend);
         await Task.Delay(50);
         Assert.That(Sent(), Has.Count.EqualTo(1), "settled: nothing more goes");
         await service.StopAsync(CancellationToken.None);

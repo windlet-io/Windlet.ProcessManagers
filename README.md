@@ -78,7 +78,7 @@ goes on once the platform has its sending domain and key.
 
 ## support-email-pm (`src/MarketPm/SupportEmailProcessManager.cs`, in market-pm's host)
 
-Every answer to a person is emailed, through the same loop (`EmailProcessManager`, `EmailQueue`). `SupportReplyPostedV3` and what settles it
+Every answer to a person is emailed, through the same loop (`DueProcessManager`, `DueQueue`). `SupportReplyPostedV3` and what settles it
 on a live subscription filtered to `WindletAccounting-ManagingAccount-*`, and `list-unsent-support-replies` on the platform's tenant when that
 subscription is confirmed and once more a little later. An answer waits until its email is recorded as sent or refused, its account closes or
 a week has passed since it was posted. Its only output is `send-support-reply-email`, naming itself (`X-On-Behalf-Of: system:support-email-pm`),

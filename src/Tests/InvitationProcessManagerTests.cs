@@ -49,8 +49,8 @@ public class InvitationProcessManagerTests
     private static MarketSignal.Event Event(string type, InvitationToEmail invitation) => new(type, $"{InvitationEvents.StreamPrefix}{invitation.WorkspaceId}",
         Bytes($$"""{"InvitationId":"{{invitation.InvitationId}}","Email":"maria@example.com"}"""), Bytes($$"""{"$correlationId":"{{invitation.WorkspaceId}}"}"""));
     private static MarketSignal.Event Invited(InvitationToEmail invitation) => Event("MemberInvitedV1", invitation);
-    private static EmailChange.Asked Asked(InvitationToEmail invitation) => new(invitation);
-    private static EmailChange.Settled Settled(InvitationToEmail invitation) => new(invitation.InvitationId);
+    private static DueChange.Asked Asked(InvitationToEmail invitation) => new(invitation);
+    private static DueChange.Settled Settled(InvitationToEmail invitation) => new(invitation.InvitationId);
 
     private PlatformApiClient Api() => new(new Factory(_wire), _settings, _clock, NullLogger<PlatformApiClient>.Instance);
 
@@ -100,7 +100,7 @@ public class InvitationProcessManagerTests
     {
         var read = InvitationEvents.Read("MemberInvitedV1", Bytes($$"""{"InvitationId":"{{Invitation}}","ExpiresAt":"2026-11-08T09:00:00Z"}"""), Bytes($$"""{"$correlationId":"{{Workspace}}"}"""));
 
-        Assert.That(read, Is.EqualTo(new EmailChange.Asked(new InvitationToEmail(Workspace, Invitation, new DateTime(2026, 11, 8, 9, 0, 0, DateTimeKind.Utc)))));
+        Assert.That(read, Is.EqualTo(new DueChange.Asked(new InvitationToEmail(Workspace, Invitation, new DateTime(2026, 11, 8, 9, 0, 0, DateTimeKind.Utc)))));
     }
 
     [TestCase("InvitationEmailedV1")]
@@ -109,11 +109,11 @@ public class InvitationProcessManagerTests
     [TestCase("InvitationDeclinedV1")]
     [TestCase("InvitationCancelledV1")]
     public void What_settles_an_invitation_is_read_from_its_event(string type) =>
-        Assert.That(InvitationEvents.Read(type, Bytes($$"""{"InvitationId":"{{Invitation}}"}"""), Bytes("{}")), Is.EqualTo(new EmailChange.Settled(Invitation)));
+        Assert.That(InvitationEvents.Read(type, Bytes($$"""{"InvitationId":"{{Invitation}}"}"""), Bytes("{}")), Is.EqualTo(new DueChange.Settled(Invitation)));
 
     [Test]
     public void A_workspace_closing_is_read_from_its_metadata() =>
-        Assert.That(InvitationEvents.Read("WorkspaceClosedV1", Bytes("{}"), Bytes($$"""{"$correlationId":"{{Workspace}}"}""")), Is.EqualTo(new EmailChange.OwnerClosed(Workspace)));
+        Assert.That(InvitationEvents.Read("WorkspaceClosedV1", Bytes("{}"), Bytes($$"""{"$correlationId":"{{Workspace}}"}""")), Is.EqualTo(new DueChange.OwnerClosed(Workspace)));
 
     [TestCase("MemberLeftV1", "{}", "{}", TestName = "Another_event_changes_nothing")]
     [TestCase("MemberInvitedV1", "{\"InvitationId\":\"x\"}", "{}", TestName = "An_invitation_with_no_workspace_asks_for_no_email")]
@@ -138,7 +138,7 @@ public class InvitationProcessManagerTests
     [Test]
     public void An_invitation_is_sent_once_until_the_window_passes_with_nothing_recorded()
     {
-        var mail = new EmailQueue(10, Retry, "invitation");
+        var mail = new DueQueue(10, Retry, "invitation emails");
         mail.Apply(Asked(One()));
         Assert.That(mail.NextDue(Now), Is.Null, "nothing sent yet holds no moment");
 
@@ -147,15 +147,15 @@ public class InvitationProcessManagerTests
         Assert.That(ceiling, Is.Null);
 
         mail.Answered(due, true, Now);
-        Assert.That(mail.NextDue(Now), Is.EqualTo(Now + EmailQueue.Resend));
-        Assert.That(mail.Due(Now + EmailQueue.Resend - TimeSpan.FromSeconds(1), out _), Is.Empty);
-        Assert.That(mail.Due(Now + EmailQueue.Resend, out _), Has.Count.EqualTo(1), "a provider that decided nothing recorded nothing");
+        Assert.That(mail.NextDue(Now), Is.EqualTo(Now + DueQueue.Resend));
+        Assert.That(mail.Due(Now + DueQueue.Resend - TimeSpan.FromSeconds(1), out _), Is.Empty);
+        Assert.That(mail.Due(Now + DueQueue.Resend, out _), Has.Count.EqualTo(1), "a provider that decided nothing recorded nothing");
     }
 
     [Test]
     public void A_command_the_API_did_not_take_is_tried_again_after_a_window_doubled_on_each_failure()
     {
-        var mail = new EmailQueue(10, Retry, "invitation");
+        var mail = new DueQueue(10, Retry, "invitation emails");
         mail.Apply(Asked(One()));
 
         mail.Answered(mail.Due(Now, out _).Single(), false, Now);
@@ -170,11 +170,11 @@ public class InvitationProcessManagerTests
     [TestCase(false, TestName = "An_invitation_of_a_workspace_closed_is_not_sent")]
     public void An_invitation_that_waits_for_nothing_is_not_sent(bool settled)
     {
-        var mail = new EmailQueue(10, Retry, "invitation");
+        var mail = new DueQueue(10, Retry, "invitation emails");
         mail.Apply(Asked(One(1)));
         mail.Apply(Asked(One(2, Elsewhere)));
 
-        mail.Apply(settled ? Settled(One(1)) : new EmailChange.OwnerClosed(Workspace));
+        mail.Apply(settled ? Settled(One(1)) : new DueChange.OwnerClosed(Workspace));
 
         Assert.That(mail.Due(Now, out _).Select(c => c.TenantId), Is.EqualTo(new[] { Elsewhere }));
     }
@@ -182,7 +182,7 @@ public class InvitationProcessManagerTests
     [Test]
     public void An_expiry_is_a_moment_past_which_no_email_goes()
     {
-        var mail = new EmailQueue(10, Retry, "invitation");
+        var mail = new DueQueue(10, Retry, "invitation emails");
         var expires = Now + TimeSpan.FromMinutes(5);
         mail.Apply(Asked(One() with { ExpiresAt = expires }));
 
@@ -194,7 +194,7 @@ public class InvitationProcessManagerTests
     [Test]
     public void The_days_ceiling_counts_different_invitations_says_so_once_and_a_retry_spends_nothing()
     {
-        var mail = new EmailQueue(1, Retry, "invitation");
+        var mail = new DueQueue(1, Retry, "invitation emails");
         mail.Apply(Asked(One(1)));
         mail.Apply(Asked(One(2)));
 
@@ -216,20 +216,20 @@ public class InvitationProcessManagerTests
     [Test]
     public void Those_held_by_the_ceiling_wake_it_at_the_next_day()
     {
-        var mail = new EmailQueue(1, Retry, "invitation");
+        var mail = new DueQueue(1, Retry, "invitation emails");
         mail.Apply(Asked(One(1)));
         mail.Apply(Asked(One(2)));
         mail.Answered(mail.Due(Now, out _).Single(), true, Now);
         mail.Apply(Settled(One(1)));
-        _ = mail.Due(Now + EmailQueue.Resend, out _);
+        _ = mail.Due(Now + DueQueue.Resend, out _);
 
-        Assert.That(mail.NextDue(Now + EmailQueue.Resend), Is.EqualTo(Now.Date.AddDays(1)));
+        Assert.That(mail.NextDue(Now + DueQueue.Resend), Is.EqualTo(Now.Date.AddDays(1)));
     }
 
     [Test]
     public void A_read_replaces_what_it_held_with_what_was_folded_since_on_it_until_the_last_read()
     {
-        var mail = new EmailQueue(10, Retry, "invitation");
+        var mail = new DueQueue(10, Retry, "invitation emails");
         mail.Apply(Asked(One(9)));
         mail.Reading();
         mail.Apply(Asked(One(2)));
@@ -362,12 +362,12 @@ public class InvitationProcessManagerTests
         _events.Raise(Invited(One()));
         Assert.That(await Eventually(() => Emailed().Count == 1), Is.True);
 
-        Assert.That(await PassUntilAsync(EmailQueue.Resend, () => Emailed().Count == 2), Is.True, "Accounting's handler decided nothing: only time can retry it");
+        Assert.That(await PassUntilAsync(DueQueue.Resend, () => Emailed().Count == 2), Is.True, "Accounting's handler decided nothing: only time can retry it");
 
         _events.Raise(Event("InvitationEmailedV1", One()));
         await Task.Delay(100);
-        await PassAsync(EmailQueue.Resend);
-        await PassAsync(EmailQueue.Resend);
+        await PassAsync(DueQueue.Resend);
+        await PassAsync(DueQueue.Resend);
 
         Assert.That(Emailed(), Has.Count.EqualTo(2));
         await service.StopAsync(CancellationToken.None);
@@ -427,20 +427,20 @@ public class InvitationProcessManagerTests
     public async Task A_full_read_is_followed_by_another_once_those_it_brought_are_done()
     {
         _settings.InvitationEmailsPerDay = 1000;
-        var page = Enumerable.Range(1, EmailQueue.Page).Select(n => One(n)).ToArray();
+        var page = Enumerable.Range(1, DueQueue.Page).Select(n => One(n)).ToArray();
         _wire.Board = Unsent(page);
         using var service = await AlignedAsync();
         Assert.That(await PassUntilAsync(TimeSpan.FromSeconds(_settings.AlignAgainSeconds), () => _wire.Reads == 2), Is.True);
-        Assert.That(await Eventually(() => Emailed().Count == EmailQueue.Page), Is.True);
+        Assert.That(await Eventually(() => Emailed().Count == DueQueue.Page), Is.True);
 
-        _wire.Board = Unsent(One(1), One(EmailQueue.Page + 1));
+        _wire.Board = Unsent(One(1), One(DueQueue.Page + 1));
         foreach (var invitation in page) _events.Raise(Event("InvitationEmailedV1", invitation));
         await Task.Delay(100);
 
-        Assert.That(await PassUntilAsync(TimeSpan.FromSeconds(_settings.AlignAgainSeconds), () => Emailed().Contains(One(EmailQueue.Page + 1).InvitationId)), Is.True);
+        Assert.That(await PassUntilAsync(TimeSpan.FromSeconds(_settings.AlignAgainSeconds), () => Emailed().Contains(One(DueQueue.Page + 1).InvitationId)), Is.True);
         Assert.That(_wire.Reads, Is.EqualTo(3));
 
-        await PassAsync(EmailQueue.Resend);
+        await PassAsync(DueQueue.Resend);
         Assert.That(Emailed().Count(id => id == One(1).InvitationId), Is.EqualTo(1), "the read model was behind on one already emailed: its event is folded onto this read too");
         await service.StopAsync(CancellationToken.None);
     }

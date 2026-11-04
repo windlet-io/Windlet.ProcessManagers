@@ -1,7 +1,7 @@
 namespace Windlet.ProcessManagers.MarketPm;
 
-/// <summary>One email that may be due: what it is for, whose route its command goes on, when no email goes any more, and the one command it takes.</summary>
-public interface IEmailDue
+/// <summary>One command that may be due: what it is for, whose route it goes on, when it is no longer worth sending (null: never), and the command.</summary>
+public interface IDue
 {
     string Id { get; }
     string Owner { get; }
@@ -9,31 +9,31 @@ public interface IEmailDue
     MarketCommand Command { get; }
 }
 
-/// <summary>What an event changes for the emails waiting.</summary>
-public abstract record EmailChange
+/// <summary>What an event changes for what waits.</summary>
+public abstract record DueChange
 {
-    public sealed record Asked(IEmailDue Email) : EmailChange;
-    /// <summary>It waits for nothing any more: its email's fate is recorded, or what it was for ended.</summary>
-    public sealed record Settled(string Id) : EmailChange;
-    public sealed record OwnerClosed(string Owner) : EmailChange;
+    public sealed record Asked(IDue Due) : DueChange;
+    /// <summary>It waits for nothing any more: what came of its command is recorded, or what it was for ended.</summary>
+    public sealed record Settled(string Id) : DueChange;
+    public sealed record OwnerClosed(string Owner) : DueChange;
 }
 
 /// <summary>
-/// An email process manager's state and what it decides. An email waits until the store shows what came of it (sent or refused by the
-/// provider), that what it was for ended, or its expiry passes. A command taken is sent again only after <see cref="Resend"/>, since a
+/// A due process manager's state and what it decides. What is due waits until the store shows what came of its command (an email sent or
+/// refused by the provider, cash drawn), that what it was for ended, or its expiry passes. A command taken is sent again only after <see cref="Resend"/>, since a
 /// provider that decided nothing records nothing, and one the API did not take after the retry window, doubled on each failure in a row
 /// (<see cref="DispatchLedger"/>); its id makes a second send of one already recorded nothing. No more than the day's ceiling of
-/// DIFFERENT emails goes out: a retry of one counted today spends nothing, the rest wait for the next day, told once. The count is this
+/// DIFFERENT commands goes out: a retry of one counted today spends nothing, the rest wait for the next day, told once. The count is this
 /// process's: a restart starts it again.
 /// </summary>
-public sealed class EmailQueue(int perDay, TimeSpan retry, string what)
+public sealed class DueQueue(int perDay, TimeSpan retry, string what)
 {
     /// <summary>The most one read of the unsent answers: with that many, there may be more behind them.</summary>
     public const int Page = 200;
     public static readonly TimeSpan Resend = TimeSpan.FromMinutes(10);
 
-    private readonly Dictionary<string, IEmailDue> _waiting = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<EmailChange> _sinceRead = [];
+    private readonly Dictionary<string, IDue> _waiting = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<DueChange> _sinceRead = [];
     private readonly HashSet<string> _today = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatchLedger _ledger = new(Resend, retry);
     private DateOnly _day;
@@ -48,17 +48,17 @@ public sealed class EmailQueue(int perDay, TimeSpan retry, string what)
         _reading = true;
     }
 
-    public void Apply(EmailChange change)
+    public void Apply(DueChange change)
     {
         Fold(change);
         if (_reading) _sinceRead.Add(change);
     }
 
     /// <summary>The unsent as read, in place of what it held, with what was folded since <see cref="Reading"/> on it; the last read of an alignment ends the folding.</summary>
-    public void Load(IReadOnlyList<IEmailDue> unsent, bool last)
+    public void Load(IReadOnlyList<IDue> unsent, bool last)
     {
         _waiting.Clear();
-        foreach (var email in unsent) _waiting[email.Id] = email;
+        foreach (var due in unsent) _waiting[due.Id] = due;
         foreach (var change in _sinceRead) Fold(change);
         if (!last) return;
         _sinceRead.Clear();
@@ -95,7 +95,7 @@ public sealed class EmailQueue(int perDay, TimeSpan retry, string what)
         if (_held && !_told)
         {
             _told = true;
-            ceiling = $"the day's {perDay} {what} emails are sent; the rest wait for tomorrow";
+            ceiling = $"the day's {perDay} {what} are sent; the rest wait for tomorrow";
         }
         return due;
     }
@@ -114,17 +114,17 @@ public sealed class EmailQueue(int perDay, TimeSpan retry, string what)
         return moments.Where(m => m is not null).Min();
     }
 
-    private void Fold(EmailChange change)
+    private void Fold(DueChange change)
     {
         switch (change)
         {
-            case EmailChange.Asked asked:
-                _waiting[asked.Email.Id] = asked.Email;
+            case DueChange.Asked asked:
+                _waiting[asked.Due.Id] = asked.Due;
                 break;
-            case EmailChange.Settled settled:
+            case DueChange.Settled settled:
                 _waiting.Remove(settled.Id);
                 break;
-            case EmailChange.OwnerClosed closed:
+            case DueChange.OwnerClosed closed:
                 foreach (var gone in _waiting.Values.Where(e => string.Equals(e.Owner, closed.Owner, StringComparison.OrdinalIgnoreCase)).Select(e => e.Id).ToList())
                     _waiting.Remove(gone);
                 break;

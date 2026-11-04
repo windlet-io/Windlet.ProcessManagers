@@ -6,10 +6,10 @@ using KurrentDB.Client;
 namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>One invitation to email: the workspace it is to, its id, and when it expires, past which no email goes.</summary>
-public sealed record InvitationToEmail(string WorkspaceId, string InvitationId, DateTime? ExpiresAt = null) : IEmailDue
+public sealed record InvitationToEmail(string WorkspaceId, string InvitationId, DateTime? ExpiresAt = null) : IDue
 {
-    string IEmailDue.Id => InvitationId;
-    string IEmailDue.Owner => WorkspaceId;
+    string IDue.Id => InvitationId;
+    string IDue.Owner => WorkspaceId;
 
     /// <summary>The one command it takes, its id what it is for, on the workspace's route.</summary>
     public MarketCommand Command => new("send-invitation-email", "SendInvitationEmail", WorkspaceId, DeterministicId.V5($"send-invitation-email:{InvitationId}"),
@@ -31,7 +31,7 @@ public static class InvitationEvents
     };
 
     /// <summary>What an event changes, or null for any other event or one that does not name what it changes.</summary>
-    public static EmailChange? Read(string eventType, ReadOnlyMemory<byte> data, ReadOnlyMemory<byte> metadata)
+    public static DueChange? Read(string eventType, ReadOnlyMemory<byte> data, ReadOnlyMemory<byte> metadata)
     {
         if (eventType is not (InvitedEvent or ClosedEvent) && !Settling.Contains(eventType)) return null;
         try
@@ -39,12 +39,12 @@ public static class InvitationEvents
             using var meta = JsonDocument.Parse(metadata);
             using var body = JsonDocument.Parse(data);
             var workspace = Text(meta.RootElement, "$correlationId");
-            if (eventType == ClosedEvent) return workspace is null ? null : new EmailChange.OwnerClosed(workspace);
+            if (eventType == ClosedEvent) return workspace is null ? null : new DueChange.OwnerClosed(workspace);
             if (Text(body.RootElement, "InvitationId") is not { } invitation) return null;
-            if (eventType != InvitedEvent) return new EmailChange.Settled(invitation);
+            if (eventType != InvitedEvent) return new DueChange.Settled(invitation);
             if (workspace is null) return null;
             DateTime? expires = body.RootElement.TryGetProperty("ExpiresAt", out var e) && e.ValueKind == JsonValueKind.String && e.TryGetDateTime(out var at) ? at.ToUniversalTime() : null;
-            return new EmailChange.Asked(new InvitationToEmail(workspace, invitation, expires));
+            return new DueChange.Asked(new InvitationToEmail(workspace, invitation, expires));
         }
         catch (JsonException)
         {
@@ -56,18 +56,18 @@ public static class InvitationEvents
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString() : null;
 }
 
-/// <summary>A live subscription to the streams one email process manager reads, behind what the code owns: the tests raise its signals.</summary>
-public interface IEmailEvents
+/// <summary>A live subscription to the streams one due process manager reads, behind what the code owns: the tests raise its signals.</summary>
+public interface IDueEvents
 {
     IAsyncEnumerable<MarketSignal> SubscribeAsync(CancellationToken ct);
 }
 
-/// <summary><see cref="IEmailEvents"/> on KurrentDB, as <see cref="KurrentMarketEvents"/> subscribes to the market's streams.</summary>
-public abstract class KurrentEmailEvents(KurrentDBClient store, string prefix) : IEmailEvents
+/// <summary><see cref="IDueEvents"/> on KurrentDB, as <see cref="KurrentMarketEvents"/> subscribes to the market's streams.</summary>
+public abstract class KurrentDueEvents(KurrentDBClient store, params string[] prefixes) : IDueEvents
 {
     public async IAsyncEnumerable<MarketSignal> SubscribeAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        var filter = new SubscriptionFilterOptions(StreamFilter.Prefix(prefix));
+        var filter = new SubscriptionFilterOptions(StreamFilter.Prefix(prefixes));
         await using var subscription = store.SubscribeToAll(FromAll.End, filterOptions: filter, cancellationToken: ct);
         await foreach (var message in subscription.Messages.WithCancellation(ct))
         {
@@ -80,7 +80,7 @@ public abstract class KurrentEmailEvents(KurrentDBClient store, string prefix) :
 }
 
 /// <summary>The live subscription to the Collaborating streams.</summary>
-public interface IInvitationEvents : IEmailEvents;
+public interface IInvitationEvents : IDueEvents;
 
 /// <summary><see cref="IInvitationEvents"/> on KurrentDB.</summary>
-public sealed class KurrentInvitationEvents(KurrentDBClient store) : KurrentEmailEvents(store, InvitationEvents.StreamPrefix), IInvitationEvents;
+public sealed class KurrentInvitationEvents(KurrentDBClient store) : KurrentDueEvents(store, InvitationEvents.StreamPrefix), IInvitationEvents;

@@ -5,18 +5,18 @@ using Microsoft.Extensions.Logging;
 namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
-/// The loop every email of the platform goes through, its only output a command whose handler in Accounting owns the provider and records
-/// what came of it. Driven by what happens: Accounting's events on a live subscription, and the API's unsent read when that subscription is
+/// The loop of a command that is due once per thing it is for (an email to send, cash to draw), its only output that command, whose handler
+/// in Accounting records what came of it. Driven by what happens: the events on a live subscription, and the API's read of what waits when that subscription is
 /// confirmed and once more a little later, each with what arrived since the confirmation folded onto it. It decides only once aligned.
-/// Between inputs it sleeps until the first moment the clock alone could change a decision (<see cref="EmailQueue.NextDue"/>), never on an
+/// Between inputs it sleeps until the first moment the clock alone could change a decision (<see cref="DueQueue.NextDue"/>), never on an
 /// interval, and it reads again only when a read came back full and those it held are done. A send never holds the loop: one owner's
-/// commands go in turn in the background, each answer an input. Off until InvitationEmailsEnabled: a platform without its sending domain sends nothing.
+/// commands go in turn in the background, each answer an input. Off until its kind's switch is on: it then reads and sends nothing.
 /// </summary>
-public abstract class EmailProcessManager(IEmailEvents events, PlatformApiClient api, MarketPmSettings settings, TimeProvider clock, ILogger logger, EmailProcessManager.Kind kind)
+public abstract class DueProcessManager(IDueEvents events, PlatformApiClient api, MarketPmSettings settings, TimeProvider clock, ILogger logger, DueProcessManager.Kind kind)
     : BackgroundService
 {
-    /// <summary>What sets one process manager apart: its name in the logs, what it emails, what it reads, who it says it is and its ceiling a day.</summary>
-    public sealed record Kind(string Name, string What, string Prefix, string Sender, int PerDay);
+    /// <summary>What sets one process manager apart: its name in the logs, what it sends (a plural noun), the streams it reads, who it says it is, its ceiling a day and the switch that turns it on.</summary>
+    public sealed record Kind(string Name, string What, string Streams, string Sender, int PerDay, bool Enabled, string Switch);
 
     private static readonly TimeSpan SubscribeAgain = TimeSpan.FromSeconds(5);
     /// <summary>The longest it sleeps at once: a moment further off is slept towards in steps.</summary>
@@ -28,7 +28,7 @@ public abstract class EmailProcessManager(IEmailEvents events, PlatformApiClient
     private sealed record Answered(MarketCommand Command, bool Taken) : Input;
 
     private readonly Channel<Input> _inputs = Channel.CreateUnbounded<Input>(new UnboundedChannelOptions { SingleReader = true });
-    private readonly EmailQueue _mail = new(kind.PerDay, TimeSpan.FromSeconds(settings.RetrySeconds), kind.What);
+    private readonly DueQueue _mail = new(kind.PerDay, TimeSpan.FromSeconds(settings.RetrySeconds), kind.What);
     private bool _aligned, _readFull;
     private DateTime? _alignAt, _alignAgainAt;
     private long _failedSends;
@@ -38,20 +38,20 @@ public abstract class EmailProcessManager(IEmailEvents events, PlatformApiClient
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    /// <summary>The emails still waiting, as the API reads them; null when the read fails, never an empty list.</summary>
-    protected abstract Task<IReadOnlyList<IEmailDue>?> ReadUnsentAsync(CancellationToken ct);
+    /// <summary>What still waits, as the API reads it; null when the read fails, never an empty list.</summary>
+    protected abstract Task<IReadOnlyList<IDue>?> ReadUnsentAsync(CancellationToken ct);
 
     /// <summary>What an event changes, or null for any other event.</summary>
-    protected abstract EmailChange? Read(MarketSignal.Event signal);
+    protected abstract DueChange? Read(MarketSignal.Event signal);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!settings.InvitationEmailsEnabled)
+        if (!kind.Enabled)
         {
-            logger.LogInformation("{Name}: {What} emails are off (ProcessManager:InvitationEmailsEnabled); nothing is sent", kind.Name, kind.What);
+            logger.LogInformation("{Name}: {What} are off ({Switch}); nothing is sent", kind.Name, kind.What, kind.Switch);
             return;
         }
-        logger.LogInformation("{Name}: event-driven on '{Prefix}*', at most {PerDay} emails a day", kind.Name, kind.Prefix, kind.PerDay);
+        logger.LogInformation("{Name}: event-driven on {Streams}, at most {PerDay} {What} a day", kind.Name, kind.Streams, kind.PerDay, kind.What);
         await Task.WhenAll(RunAsync(stoppingToken), PumpAsync(stoppingToken));
     }
 
@@ -100,7 +100,7 @@ public abstract class EmailProcessManager(IEmailEvents events, PlatformApiClient
         switch (input)
         {
             case FromStore { Signal: MarketSignal.Live }:
-                logger.LogInformation("{Name}: live on '{Prefix}*'; the unsent are read in {Settle}s", kind.Name, kind.Prefix, settings.AlignSettleSeconds);
+                logger.LogInformation("{Name}: live on {Streams}; what waits is read in {Settle}s", kind.Name, kind.Streams, settings.AlignSettleSeconds);
                 _aligned = false;
                 _readFull = false;
                 _mail.Reading();
@@ -132,7 +132,7 @@ public abstract class EmailProcessManager(IEmailEvents events, PlatformApiClient
         }
         _mail.Load(unsent, last: false);
         (_aligned, _alignAt, _alignAgainAt) = (true, null, Now + TimeSpan.FromSeconds(settings.AlignAgainSeconds));
-        logger.LogInformation("{Name}: aligned, {Waiting} {What} emails waiting", kind.Name, _mail.Waiting, kind.What);
+        logger.LogInformation("{Name}: aligned, {Waiting} {What} waiting", kind.Name, _mail.Waiting, kind.What);
     }
 
     /// <summary>The unsent read again, in place of the first: the read model may have been behind on it, and only a read can show what became due while it was not subscribed.</summary>
@@ -144,7 +144,7 @@ public abstract class EmailProcessManager(IEmailEvents events, PlatformApiClient
             return;
         }
         // After a full read another follows, so the folding goes on: the read model may be behind on what settled meanwhile too.
-        _readFull = unsent.Count >= EmailQueue.Page;
+        _readFull = unsent.Count >= DueQueue.Page;
         _mail.Load(unsent, last: !_readFull);
         _alignAgainAt = null;
     }
