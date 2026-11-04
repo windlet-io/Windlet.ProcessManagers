@@ -63,9 +63,11 @@ internal static class Program
         builder.Services.AddSingleton<IReadings, RabbitMqReadings>();
         builder.Services.AddSingleton<IInvitationEvents, KurrentInvitationEvents>();
         builder.Services.AddSingleton<ISupportEmailEvents, KurrentSupportEmailEvents>();
+        builder.Services.AddSingleton<IFundingEvents, KurrentFundingEvents>();
         builder.Services.AddHostedService<MarketPmService>();
         builder.Services.AddHostedService<InvitationProcessManager>();
         builder.Services.AddHostedService<SupportEmailProcessManager>();
+        builder.Services.AddHostedService<FundingProcessManager>();
 
         using var host = builder.Build();
         await host.RunAsync();

@@ -72,6 +72,38 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
         }
     }
 
+    /// <summary>The runs billed more than nothing whose cash is not drawn yet, newest end first; null when the read fails, never an empty list.</summary>
+    public async Task<IReadOnlyList<RunToDraw>?> ListUndrawnRunsAsync(CancellationToken ct)
+    {
+        var url = $"{settings.BaasApiUrl.TrimEnd('/')}/api/best/tenants/{Uri.EscapeDataString(settings.PlatformTenantId)}/queries/list-undrawn-runs?limit={DueQueue.Page}";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("X-Api-Key", settings.BaasApiKey);
+            using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogError("list-undrawn-runs: HTTP {Status}", (int)response.StatusCode);
+                return null;
+            }
+            var runs = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))?["runs"]?.AsArray();
+            if (runs is null)
+            {
+                logger.LogError("list-undrawn-runs: the answer names no runs");
+                return null;
+            }
+            return runs.Select(r => (Order: r?["order"]?.GetValue<string>(), Account: r?["account"]?.GetValue<string>(), Amount: r?["amount"]?.GetValue<long>(),
+                    Currency: r?["currency"]?.GetValue<string>(), Ended: r?["ended_at"]?.GetValue<DateTime>().ToUniversalTime()))
+                .Where(r => !string.IsNullOrWhiteSpace(r.Order) && !string.IsNullOrWhiteSpace(r.Account) && r.Amount > 0 && !string.IsNullOrWhiteSpace(r.Currency) && r.Ended is not null)
+                .Select(r => new RunToDraw(r.Account!, r.Order!, r.Amount!.Value, r.Currency!, r.Ended!.Value)).ToList();
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError("list-undrawn-runs: {Reason}", e.GetBaseException().Message);
+            return null;
+        }
+    }
+
     /// <summary>The invitations still waiting whose email was neither sent nor refused; null when the read fails, never an empty list.</summary>
     public async Task<IReadOnlyList<InvitationToEmail>?> ListUnsentInvitationsAsync(CancellationToken ct)
     {
