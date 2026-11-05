@@ -126,7 +126,7 @@ public class WatchAndLedgerTests
             {
                 ["node_id"] = "n-1", ["tenant_id"] = "operator", ["name"] = "lab-a", ["state"] = "up", ["holds_key"] = true,
                 ["heard_at"] = "2026-10-24T07:59:55.1234567", ["driver"] = "580.95", ["devices"] = new JsonArray(Device()), ["host_memory_bytes"] = 32 * Gb,
-                ["smallest_memory_bytes"] = 24 * Gb
+                ["smallest_memory_bytes"] = 24 * Gb // an edge not yet updated still serves it: read, the field ignored
             }),
             ["telemetry"] = new JsonObject { ["pulse_at"] = "2026-10-24T07:59:58Z", ["caught_up"] = true }
         };
@@ -143,7 +143,6 @@ public class WatchAndLedgerTests
             Assert.That(board.Orders.Single(), Is.EqualTo(new BoardOrder("o-1", "buyer", Now.AddSeconds(-10), null, 8 * Gb, "cuda", "12.0", null, null, null, null, 16 * Gb)));
             var node = board.Nodes.Single();
             Assert.That((node.NodeId, node.TenantId, node.Name, node.IsUp, node.HoldsKey, node.HostMemoryBytes), Is.EqualTo(("n-1", "operator", "lab-a", true, true, (long?)(32 * Gb))));
-            Assert.That(node.SmallestMemoryBytes, Is.EqualTo(24 * Gb), "the floor of the smallest size it sells");
             Assert.That(node.HeardAt, Is.EqualTo(Now.AddSeconds(-5).AddTicks(1234567)), "a time with no zone is the platform's, UTC");
             Assert.That(node.HeardAt!.Value.Kind, Is.EqualTo(DateTimeKind.Utc));
             Assert.That(Fit.Id((JsonObject)node.Devices.Single()!), Is.EqualTo("gpu-0"));

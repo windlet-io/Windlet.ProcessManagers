@@ -132,15 +132,14 @@ public class MarketDecisionsTests
     }
 
     [Test]
-    public void A_node_whose_owner_set_a_smallest_size_takes_no_order_below_it()
+    public void No_node_keeps_a_card_for_a_larger_size_so_a_small_order_takes_a_large_card_when_it_is_the_only_free_one_that_fits()
     {
-        var keptForLarge = Node("n-1", devices: [Device("gpu-0", memory: 34190917632, version: "13.0")]) with { SmallestMemoryBytes = 32 * Gb };
-        Assert.That(Decide(Of([Queued()], [keptForLarge])), Is.Empty, "a small order waits for another node");
-        Assert.That(Decide(Of([Queued(memory: 24 * Gb, version: "12.8")], [keptForLarge])), Is.Empty, "so does a medium one");
-        Assert.That(Decide(Of([Queued(memory: 32 * Gb, version: "12.8")], [keptForLarge])), Has.Count.EqualTo(1), "a large one is placed");
-        var anyNode = Node("n-2", devices: [Device("gpu-0", memory: 48 * Gb, version: "13.0")]);
-        Assert.That(Decide(Of([Queued()], [keptForLarge, anyNode])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-2"),
-            "the smaller card of the other node would lose to it otherwise, as the smallest that fits");
+        var large = Node("n-1", devices: [Device("gpu-0", memory: 34190917632, version: "13.0")]);
+        Assert.That(Decide(Of([Queued()], [large])).Single().Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-0"), "a small order takes the large card");
+        Assert.That(Decide(Of([Queued(memory: 24 * Gb, version: "12.8")], [large])), Has.Count.EqualTo(1), "so does a medium one");
+        var larger = Node("n-2", devices: [Device("gpu-0", memory: 48 * Gb, version: "13.0")]);
+        Assert.That(Decide(Of([Queued()], [larger, large])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-1"),
+            "of two large cards the smaller that fits, whatever the node");
     }
 
     [Test]

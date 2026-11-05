@@ -102,13 +102,4 @@ public class OfferPlacementTests
         foreach (var accepted in new[] { board.Orders.Single().Accepted, queued.Accepted })
             Assert.That(accepted!.Select(a => (a.Offer, a.PricePerSecond, string.Join("|", a.DeviceNames))), Is.EqualTo(new[] { ("rtx-3090", 0.00008m, Rtx3090) }));
     }
-
-    [Test]
-    public void A_card_sells_as_its_offer_whatever_the_smallest_size_its_node_sells()
-    {
-        var rig = Rig("n-3090", Device(name: Rtx3090)) with { SmallestMemoryBytes = 48 * Gb };
-
-        Assert.That(Where(Decide(Of([ByOffer(Offer3090)], [rig])).Single()), Is.EqualTo(("n-3090", "gpu-0", (string?)"rtx-3090")));
-        Assert.That(Decide(Of([Queued(memory: 24 * Gb)], [rig])), Is.Empty, "an order by size below the node's smallest still waits");
-    }
 }

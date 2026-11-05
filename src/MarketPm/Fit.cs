@@ -51,12 +51,6 @@ public static class Fit
         diskBytes is not > 0 || node.FreeDiskBytes is not { } free || free - held >= diskBytes;
 
     /// <summary>
-    /// Whether a node sells an order's size: one whose device memory floor is not below the floor of the smallest size the node sells
-    /// (its owner keeps a large card for the sizes it is worth). A node that named no smallest size sells every size.
-    /// </summary>
-    public static bool Sells(BoardNode node, long memoryBytes) => node.SmallestMemoryBytes is not { } smallest || memoryBytes >= smallest;
-
-    /// <summary>
     /// How far short of an order's device memory floor a device may report and still meet it, in percent: what the driver and the
     /// system reserve never keeps a card from its size (a 32 GB card reports 31.84 GiB, an 80 GB one 79 GiB; behavioralstate/spec#153),
     /// and the menu keeps its round numbers. The same as Windlet.Api's Placement, which answers get-menu.

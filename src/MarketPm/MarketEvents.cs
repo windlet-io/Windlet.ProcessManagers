@@ -181,12 +181,12 @@ public abstract record ReadingSignal
     public sealed record Live : ReadingSignal;
 
     /// <summary>
-    /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share, the device memory floor
-    /// of the smallest size it sells, its free disk and the most an order's image may take on it (each null when it said none), and
+    /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share, its free disk and the most
+    /// an order's image may take on it (each null when it said none), and
     /// whether it is draining to upgrade itself and whether the edge holds it for a build below the contracts the platform serves
     /// (spec#134; each false when it said none).
     /// </summary>
-    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? SmallestMemoryBytes = null, long? FreeDiskBytes = null,
+    public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? FreeDiskBytes = null,
         long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
@@ -197,7 +197,7 @@ public abstract record ReadingSignal
 
     /// <summary>
     /// A message of the readings exchange (Windlet.Api's <c>RabbitMqReadingsBus</c>), by its type: a reading
-    /// <c>{ nodeId, devices, hostMemoryBytes?, smallestMemoryBytes?, receivedAt, ... }</c> or the edge's pulse <c>{ pulseAt }</c>; null for anything else.
+    /// <c>{ nodeId, devices, hostMemoryBytes?, receivedAt, ... }</c> or the edge's pulse <c>{ pulseAt }</c>; null for anything else.
     /// </summary>
     public static ReadingSignal? Read(string? type, ReadOnlySpan<byte> body)
     {
@@ -210,7 +210,6 @@ public abstract record ReadingSignal
                 return Board.Text(o, "nodeId") is { } node && o["devices"] is JsonArray devices && Time(o, "receivedAt") is { } received
                     ? new Reading(node, (JsonArray)devices.DeepClone(), received,
                         o["hostMemoryBytes"] is JsonValue host && host.TryGetValue<long>(out var bytes) ? bytes : null,
-                        o["smallestMemoryBytes"] is JsonValue smallest && smallest.TryGetValue<long>(out var floor) ? floor : null,
                         o["freeDiskBytes"] is JsonValue free && free.TryGetValue<long>(out var disk) ? disk : null,
                         o["imageBoundBytes"] is JsonValue image && image.TryGetValue<long>(out var bound) ? bound : null,
                         o["draining"] is JsonValue drains && drains.TryGetValue<bool>(out var draining) && draining,

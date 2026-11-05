@@ -45,7 +45,7 @@ public sealed class MarketState
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
             _nodes[node.NodeId] = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
-                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, SmallestMemoryBytes = was.SmallestMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining, Held = was.Held, JobNetwork = was.JobNetwork, JobPort = was.JobPort, JobLand = was.JobLand }
+                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining, Held = was.Held, JobNetwork = was.JobNetwork, JobPort = was.JobPort, JobLand = was.JobLand }
                 : node;
     }
 
@@ -107,14 +107,14 @@ public sealed class MarketState
     }
 
     /// <summary>
-    /// A node's readings: when it was last heard, its devices, the host memory its jobs share and the smallest size it sells, so a node
-    /// registered or restarted since the board was read is placed by its own floor. A node not supervised is no node of the market's.
+    /// A node's readings: when it was last heard, its devices, the host memory its jobs share, its free disk and what it offers an
+    /// order, so a node registered or restarted since the board was read is placed by its own readings. A node not supervised is no node of the market's.
     /// </summary>
     public bool Apply(ReadingSignal.Reading reading)
     {
         if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
         if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
-        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, SmallestMemoryBytes = reading.SmallestMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held, JobNetwork = reading.JobNetwork, JobPort = reading.JobPort, JobLand = reading.JobLand };
+        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held, JobNetwork = reading.JobNetwork, JobPort = reading.JobPort, JobLand = reading.JobLand };
         return true;
     }
 

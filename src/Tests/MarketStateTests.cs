@@ -142,20 +142,22 @@ public class MarketStateTests
     }
 
     [Test]
-    public void A_node_registered_after_the_board_was_read_sells_no_size_below_the_smallest_its_readings_name()
+    public void A_node_registered_after_the_board_was_read_is_placed_by_its_own_readings()
     {
         var state = new MarketState();
         state.Load(Of([], []), Now);
         state.Apply(new MarketChange.NodeRegistered("n-1", "op", "lab-a"), Now);
-        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now, 32 * Gb, 32 * Gb)), Is.True);
+        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now, 32 * Gb, FreeDiskBytes: 100 * Gb, ImageBoundBytes: 25 * Gb)), Is.True);
         var node = state.Snapshot(Pulse).Nodes.Single();
-        Assert.That((Fit.Sells(node, 8 * Gb), Fit.Sells(node, 32 * Gb)), Is.EqualTo((false, true)), "a small order never lands on the card its owner keeps for large");
+        Assert.That((node.FreeDiskBytes, node.ImageBoundBytes), Is.EqualTo(((long?)(100 * Gb), (long?)(25 * Gb))), "its free disk and image bound");
 
         state.Load(Of([], [Node(heard: Now.AddMinutes(-10))]), Now.AddSeconds(5));
-        Assert.That(state.Snapshot(Pulse).Nodes.Single().SmallestMemoryBytes, Is.EqualTo(32 * Gb), "a board behind the readings does not take it back");
+        node = state.Snapshot(Pulse).Nodes.Single();
+        Assert.That((node.FreeDiskBytes, node.ImageBoundBytes), Is.EqualTo(((long?)(100 * Gb), (long?)(25 * Gb))), "a board behind the readings does not take them back");
 
         state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now.AddSeconds(10), 32 * Gb));
-        Assert.That(state.Snapshot(Pulse).Nodes.Single().SmallestMemoryBytes, Is.Null, "restarted naming none: every size again");
+        node = state.Snapshot(Pulse).Nodes.Single();
+        Assert.That((node.FreeDiskBytes, node.ImageBoundBytes), Is.EqualTo(((long?)null, (long?)null)), "restarted naming none: none again");
     }
 
     [Test]

@@ -38,7 +38,8 @@ repository's own that it holds every change to, and what its reviewer reads with
 - An order is placed on the smallest free device that meets its floors, whatever the node, ties in the board's order; it
   spills onto a bigger device only when every smaller one that fits is taken. A device meets a memory floor 3% short of it
   (`Fit.MemoryTolerancePercent`, the same as Windlet.Api's `Placement`, which answers get-menu): what the driver keeps never
-  takes a card off its size. A node takes no order by size below the smallest size its owner sells; an order by an offer or a filter is held to no smallest size, since a card sells as its own model's offer (spec#253).
+  takes a card off its size. A node sells every size its devices and host memory meet; an order by an offer or a filter
+  takes only a device whose reported name one of its accepted offers lists (spec#253).
 - Decisions live in pure classes, the clock passed in (`MarketDecisions`, `MarketState`, `MarketTimes`, `TelemetryWatch`,
   `DispatchLedger`); the loop only moves bytes between the API, the subscriptions and them.
 - Its own host: a generic host with no web server, on the runtime image, one resident `BackgroundService` per process
