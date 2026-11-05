@@ -51,6 +51,7 @@ public static class MarketEvents
         ["JobQueuedV6"] = Queued,
         ["JobQueuedV7"] = Queued,
         ["JobQueuedV8"] = Queued,
+        ["JobQueuedV9"] = Queued,
         ["JobPlacedV1"] = Placed,
         ["JobPlacedV2"] = Placed,
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
@@ -84,7 +85,7 @@ public static class MarketEvents
         ["NodeRetiredV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "retired", false)
     };
 
-    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth.</summary>
+    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth, an order by an offer or a filter (spec#252), carries the floors of what it asked for as the others do.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
         Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port"), Land: d.TryGetProperty("Land", out var land) && land.ValueKind == JsonValueKind.True));

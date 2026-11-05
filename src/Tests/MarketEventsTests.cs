@@ -40,6 +40,19 @@ public class MarketEventsTests
     }
 
     [Test]
+    public void A_job_queued_on_its_ninth_version_by_an_offer_or_a_filter_is_the_order_with_the_floors_it_asked_for()
+    {
+        var change = Read("JobQueuedV9", Order, new JsonObject
+        {
+            ["TenantId"] = "Buyer", ["Asked"] = "cuda-24gb", ["Accepted"] = new JsonArray(new JsonObject { ["Offer"] = "rtx-3090", ["PricePerSecond"] = 0.00008 }),
+            ["Image"] = "x/y:1", ["MemoryBytes"] = 24 * Gb, ["ComputeApi"] = "cuda", ["ComputeVersion"] = "12", ["HostMemoryBytes"] = 24 * Gb, ["DiskBytes"] = 50 * Gb,
+            ["Land"] = false, ["Currency"] = "EUR", ["QueuedAt"] = "2026-10-24T07:59:50Z"
+        }, Meta("o-1", "BUYER"));
+        var queued = ((MarketChange.OrderQueued)change!).Order;
+        Assert.That((queued.MemoryBytes, queued.ComputeVersion, queued.HostMemoryBytes, queued.DiskBytes, queued.Land), Is.EqualTo((24 * Gb, "12", (long?)24 * Gb, (long?)50 * Gb, false)));
+    }
+
+    [Test]
     public void A_job_queued_on_its_second_version_is_the_order_with_its_host_memory_floor_too()
     {
         var floors = new JsonObject
