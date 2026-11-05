@@ -130,7 +130,8 @@ public static class MarketDecisions
     /// The smallest free device that meets the order's floors, by its memory, on any node that can take it: a small order takes a
     /// MIG instance before a whole card, a larger one the closest card that holds it, and an order spills onto a bigger device only
     /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. A node whose smallest size
-    /// is larger than the order's takes none of it, nor does a node draining to upgrade itself or one the edge holds for its build's
+    /// is larger than the order's takes none of it (an order by an offer or a filter excepted: a card sells as its own model's offer),
+    /// nor does a node draining to upgrade itself or one the edge holds for its build's
     /// contract (spec#134). An order by an offer or a filter takes only a device whose reported name one of its accepted offers names: the
     /// cheapest such offer wins, then the smallest device within it, and a device no accepted offer names takes none of it (spec#253).
     /// </summary>
