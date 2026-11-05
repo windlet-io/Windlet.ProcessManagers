@@ -5,12 +5,6 @@ using System.Text.Json.Nodes;
 namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
-/// A live order as get-market-board serves it: its account, its floors (the host memory one only when its size has one), where it
-/// is placed and since when it runs or is asked to stop; once a node failed it before it started, its attempt, when it was queued
-/// again and the nodes that failed it (null when none), never placed on again; its image's layers as the platform's registry holds
-/// them (null for an image elsewhere), never placed on a node whose image bound is under it.
-/// </summary>
-/// <summary>
 /// One offer an order by an offer or a filter accepts (behavioralstate/spec#252, #253): its id, its price per second as the order was
 /// queued, and the device names its cards were matched by then. A card is of the offer when the name it reports is one of them, ignoring
 /// case and the spaces around it.
@@ -36,6 +30,12 @@ public sealed record BoardOffer(string Offer, decimal PricePerSecond, IReadOnlyL
     }
 }
 
+/// <summary>
+/// A live order as get-market-board serves it: its account, its floors (the host memory one only when its size has one), where it
+/// is placed and since when it runs or is asked to stop; once a node failed it before it started, its attempt, when it was queued
+/// again and the nodes that failed it (null when none), never placed on again; its image's layers as the platform's registry holds
+/// them (null for an image elsewhere), never placed on a node whose image bound is under it.
+/// </summary>
 public sealed record BoardOrder(
     string Order, string TenantId, DateTime QueuedAt, int? DeadlineSeconds, long MemoryBytes, string ComputeApi, string? ComputeVersion,
     string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null, long? DiskBytes = null, DateTime? PlacedAt = null,

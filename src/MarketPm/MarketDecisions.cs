@@ -140,7 +140,7 @@ public static class MarketDecisions
         (BoardNode Node, string Device, string? Offer)? best = null;
         var bestPrice = decimal.MaxValue;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && (order.Accepted is not null || Fit.Sells(n, order.MemoryBytes)) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;
