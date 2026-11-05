@@ -7,6 +7,9 @@ public static class Fit
 {
     public static string? Id(JsonObject device) => Board.Text(device, "id");
 
+    /// <summary>The device's name as the node reports it (Windlet.Node's readings), which an offer's device names match (spec#253).</summary>
+    public static string? Name(JsonObject device) => Board.Text(device, "name");
+
     public static long TotalMemory(JsonObject device) =>
         device["memory"] is JsonObject m && m["total_bytes"] is JsonValue t && t.TryGetValue<long>(out var bytes) ? bytes : 0;
 

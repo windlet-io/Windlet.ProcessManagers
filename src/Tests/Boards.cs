@@ -13,10 +13,10 @@ internal static class Boards
     /// <summary>Since when the telemetry has been current, long enough to trust a node's silence.</summary>
     public static readonly DateTime? Trusted = Now.AddMinutes(-10);
 
-    public static JsonObject Device(string id = "gpu-0", long memory = 24 * Gb, string api = "cuda", string version = "12.4", bool busy = false) => new()
+    public static JsonObject Device(string id = "gpu-0", long memory = 24 * Gb, string api = "cuda", string version = "12.4", bool busy = false, string name = "a device") => new()
     {
         ["id"] = id,
-        ["name"] = "a device",
+        ["name"] = name,
         ["memory"] = new JsonObject { ["total_bytes"] = memory },
         ["compute"] = new JsonArray(new JsonObject { ["api"] = api, ["version"] = version }),
         ["availability"] = new JsonObject { ["state"] = busy ? "busy" : "free" }

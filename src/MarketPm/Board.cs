@@ -10,10 +10,37 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// again and the nodes that failed it (null when none), never placed on again; its image's layers as the platform's registry holds
 /// them (null for an image elsewhere), never placed on a node whose image bound is under it.
 /// </summary>
+/// <summary>
+/// One offer an order by an offer or a filter accepts (behavioralstate/spec#252, #253): its id, its price per second as the order was
+/// queued, and the device names its cards were matched by then. A card is of the offer when the name it reports is one of them, ignoring
+/// case and the spaces around it.
+/// </summary>
+public sealed record BoardOffer(string Offer, decimal PricePerSecond, IReadOnlyList<string> DeviceNames)
+{
+    public bool Names(string? deviceName) =>
+        deviceName?.Trim() is { Length: > 0 } name && DeviceNames.Any(d => string.Equals(d.Trim(), name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The offers as get-market-board serves them (snake_case) or as JobQueuedV9 records them (PascalCase); null when there are none.</summary>
+    public static IReadOnlyList<BoardOffer>? Of(JsonNode? accepted)
+    {
+        if (accepted is not JsonArray { Count: > 0 } list) return null;
+        var offers = new List<BoardOffer>();
+        foreach (var a in list.OfType<JsonObject>())
+        {
+            var offer = Board.Text(a, "offer") ?? Board.Text(a, "Offer");
+            var price = (a["price_per_second"] ?? a["PricePerSecond"]) is JsonValue p && p.TryGetValue<decimal>(out var d) ? d : (decimal?)null;
+            var names = (a["device_names"] ?? a["DeviceNames"]) is JsonArray n ? n.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : null).OfType<string>().ToList() : [];
+            if (offer is not null && price is { } at) offers.Add(new BoardOffer(offer, at, names));
+        }
+        return offers.Count == 0 ? null : offers;
+    }
+}
+
 public sealed record BoardOrder(
     string Order, string TenantId, DateTime QueuedAt, int? DeadlineSeconds, long MemoryBytes, string ComputeApi, string? ComputeVersion,
     string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null, long? DiskBytes = null, DateTime? PlacedAt = null,
-    int Attempt = 1, DateTime? RequeuedAt = null, IReadOnlySet<string>? TriedNodes = null, long? ImageBytes = null, string? Network = null, int? Port = null, bool Land = false)
+    int Attempt = 1, DateTime? RequeuedAt = null, IReadOnlySet<string>? TriedNodes = null, long? ImageBytes = null, string? Network = null, int? Port = null, bool Land = false,
+    IReadOnlyList<BoardOffer>? Accepted = null)
 {
     public bool Placed => NodeId is not null;
     /// <summary>Since when it waits for a node: queued, or queued again after its node failed it.</summary>
@@ -83,7 +110,8 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
         Required(o, "order"), Required(o, "tenant_id"), Date(o, "queued_at") ?? throw new FormatException("an order has no queued_at"),
         Value<int>(o, "deadline_seconds"), Value<long>(o, "memory_bytes") ?? 0, Text(o, "compute_api") ?? string.Empty, Text(o, "compute_version"),
         Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"), Value<long>(o, "host_memory_bytes"), Value<long>(o, "disk_bytes"), Date(o, "placed_at"),
-        Value<int>(o, "attempt") ?? 1, Date(o, "requeued_at"), Tried(o["tried_nodes"]), Value<long>(o, "image_bytes"), Text(o, "network"), Value<int>(o, "port"), Value<bool>(o, "land") ?? false);
+        Value<int>(o, "attempt") ?? 1, Date(o, "requeued_at"), Tried(o["tried_nodes"]), Value<long>(o, "image_bytes"), Text(o, "network"), Value<int>(o, "port"), Value<bool>(o, "land") ?? false,
+        BoardOffer.Of(o["accepted"]));
 
     private static IReadOnlySet<string>? Tried(JsonNode? nodes) =>
         nodes is JsonArray { Count: > 0 } ids ? ids.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null).OfType<string>().ToHashSet(StringComparer.Ordinal) : null;

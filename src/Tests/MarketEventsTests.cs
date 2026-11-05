@@ -216,6 +216,8 @@ public class MarketEventsTests
             "the seventh version adds the port");
         Assert.That(Read("JobPlacedV2", Order, new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0", ["DiskBytes"] = 100 * Gb, ["PlacedAt"] = "2026-10-24T07:59:50Z" }, Meta("o-1", "buyer")),
             Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)));
+        Assert.That(Read("JobPlacedV3", Order, new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0", ["DiskBytes"] = 100 * Gb, ["Offer"] = "rtx-3090", ["Model"] = "RTX 3090", ["PricePerSecond"] = 0.00008, ["PlacedAt"] = "2026-10-24T07:59:50Z" }, Meta("o-1", "buyer")),
+            Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)), "an order by an offer or a filter placed as one of its offers (spec#253) holds its device as any");
     }
 
     [Test]

@@ -54,6 +54,7 @@ public static class MarketEvents
         ["JobQueuedV9"] = Queued,
         ["JobPlacedV1"] = Placed,
         ["JobPlacedV2"] = Placed,
+        ["JobPlacedV3"] = Placed,
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["OutputFailedV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["JobStoppingV1"] = (id, _, d, applies) => new MarketChange.OrderStopping(id, At(d, "AskedAt", applies)),
@@ -88,7 +89,8 @@ public static class MarketEvents
     /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth, an order by an offer or a filter (spec#252), carries the floors of what it asked for as the others do.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
-        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port"), Land: d.TryGetProperty("Land", out var land) && land.ValueKind == JsonValueKind.True));
+        Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port"), Land: d.TryGetProperty("Land", out var land) && land.ValueKind == JsonValueKind.True,
+        Accepted: d.TryGetProperty("Accepted", out var accepted) ? BoardOffer.Of(JsonNode.Parse(accepted.GetRawText())) : null));
 
     private static MarketChange? Placed(string id, string? tenant, JsonElement d, DateTime applies) =>
         Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;

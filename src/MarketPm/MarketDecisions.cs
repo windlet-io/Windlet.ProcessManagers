@@ -25,7 +25,7 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// <item>A placed order not started past the board's storage.input_seconds: failed, inputs-not-fetched. An output pending past storage.output_seconds: fail-job-output. A queued order is placed only where the node's free disk, less the disks it keeps, holds its disk.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
-/// <item>A queued order, oldest first: placed on the smallest free device that meets its floors (a bigger one only once every smaller one that fits is taken), of a node that is up, holds a key,
+/// <item>A queued order, oldest first: placed on the smallest free device that meets its floors (a bigger one only once every smaller one that fits is taken); an order by an offer or a filter only on a device whose name one of its accepted offers names, the cheapest such offer first and the smallest device within it, placed as that offer (spec#253); of a node that is up, holds a key,
 /// is on the market (a node of the fleet once opened, a node registered on an account until closed) and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
 /// on this read, still holds the order's (a device is free when it is not busy, runs no live order and is held by no placement in
 /// flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
@@ -108,8 +108,10 @@ public static class MarketDecisions
                 held.Add((free.Node.NodeId, free.Device));
                 Hold(free.Node.NodeId, order.HostMemoryBytes ?? 0);
                 HoldDisk(free.Node.NodeId, order.DiskBytes ?? 0);
-                commands.Add(OrderCommand("place-job", "PlaceJob", order, $"{free.Node.NodeId}|{free.Device}", $"on {free.Node.Name} of {free.Node.TenantId}, {free.Device}",
-                    ("NodeId", free.Node.NodeId), ("Node", free.Node.Name), ("NodeTenantId", free.Node.TenantId), ("Device", free.Device)));
+                (string, string)[] where = [("NodeId", free.Node.NodeId), ("Node", free.Node.Name), ("NodeTenantId", free.Node.TenantId), ("Device", free.Device)];
+                commands.Add(OrderCommand("place-job", "PlaceJob", order, $"{free.Node.NodeId}|{free.Device}",
+                    $"on {free.Node.Name} of {free.Node.TenantId}, {free.Device}{(free.Offer is { } sold ? $", as {sold}" : "")}",
+                    free.Offer is { } offer ? [.. where, ("Offer", offer)] : where));
                 continue;
             }
             var wait = order.DeadlineSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : rules.QueueWait;
@@ -129,20 +131,28 @@ public static class MarketDecisions
     /// MIG instance before a whole card, a larger one the closest card that holds it, and an order spills onto a bigger device only
     /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. A node whose smallest size
     /// is larger than the order's takes none of it, nor does a node draining to upgrade itself or one the edge holds for its build's
-    /// contract (spec#134).
+    /// contract (spec#134). An order by an offer or a filter takes only a device whose reported name one of its accepted offers names: the
+    /// cheapest such offer wins, then the smallest device within it, and a device no accepted offer names takes none of it (spec#253).
     /// </summary>
-    private static (BoardNode Node, string Device)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
+    private static (BoardNode Node, string Device, string? Offer)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
         IReadOnlyDictionary<string, long> disks)
     {
-        (BoardNode Node, string Device)? best = null;
+        (BoardNode Node, string Device, string? Offer)? best = null;
+        var bestPrice = decimal.MaxValue;
         var bestMemory = long.MaxValue;
         foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.Sells(n, order.MemoryBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;
-                if (!Fit.Meets(device, order.MemoryBytes, order.ComputeApi, order.ComputeVersion) || Fit.TotalMemory(device) >= bestMemory) continue;
-                best = (node, id);
-                bestMemory = Fit.TotalMemory(device);
+                if (!Fit.Meets(device, order.MemoryBytes, order.ComputeApi, order.ComputeVersion)) continue;
+                var sold = order.Accepted is { } accepted ? accepted.Where(a => a.Names(Fit.Name(device))).OrderBy(a => a.PricePerSecond).FirstOrDefault() : null;
+                if (order.Accepted is not null && sold is null) continue;
+                var price = sold?.PricePerSecond ?? 0m;
+                var memory = Fit.TotalMemory(device);
+                if (price > bestPrice || (price == bestPrice && memory >= bestMemory)) continue;
+                best = (node, id, sold?.Offer);
+                bestPrice = price;
+                bestMemory = memory;
             }
         return best;
     }
