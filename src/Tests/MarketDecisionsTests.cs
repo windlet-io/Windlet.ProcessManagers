@@ -344,6 +344,26 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void An_order_with_node_floors_goes_only_to_a_node_that_meets_them_and_a_running_order_holds_the_image_room_it_fills()
+    {
+        var floored = Queued() with { ImageRoomFloorBytes = 50 * Gb, DownloadFloorBytesPerSecond = 15_000_000 };
+        var meets = Node("n-2") with { ImageBoundBytes = 80 * Gb, ImageRoomBytes = 60 * Gb, DownloadBytesPerSecond = 20_000_000 };
+        Assert.Multiple(() =>
+        {
+            Assert.That(Decide(Of([floored], [meets with { NodeId = "n-1", ImageRoomBytes = 5 * Gb }])), Is.Empty, "its engine's disk has 5 GB of room");
+            Assert.That(Decide(Of([floored], [meets with { NodeId = "n-1", ImageBoundBytes = 25 * Gb }])), Is.Empty, "its image bound is the lower");
+            Assert.That(Decide(Of([floored], [meets with { NodeId = "n-1", DownloadBytesPerSecond = 2_400_000 }])), Is.Empty, "its link is slower");
+            Assert.That(Decide(Of([floored], [Node("n-1")])), Is.Empty, "a node that said nothing meets no floor");
+            Assert.That(Decide(Of([floored], [Node("n-1"), meets])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-2"));
+            Assert.That(Schemas(Decide(Of([Queued()], [Node("n-1")]))), Is.EqualTo(new[] { "place-job" }), "an order with no floor is not checked");
+
+            var full = Node("n-1", devices: [Device("gpu-0"), Device("gpu-1")]) with { ImageBoundBytes = 80 * Gb, ImageRoomBytes = 5 * Gb, DownloadBytesPerSecond = 20_000_000 };
+            var second = Decide(Of([Placed(), floored with { Order = "o-2" }], [full])).Single(c => c.Schema == "place-job");
+            Assert.That(second.Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-1"), "the room o-1's image fills holds while it runs");
+        });
+    }
+
+    [Test]
     public void A_node_that_reports_no_free_disk_and_an_order_with_no_disk_are_not_checked()
     {
         Assert.That(Schemas(Decide(Of([QueuedDisk("o-1", 900 * Gb)], [Node()]))), Is.EqualTo(new[] { "place-job" }));

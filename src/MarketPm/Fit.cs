@@ -47,6 +47,28 @@ public static class Fit
     /// <summary>Whether a node gives an order the landing it asked for (spec#218): any node for an order that did not ask; for one that did, only a node whose readings say it does.</summary>
     public static bool GivesLand(BoardNode node, bool land) => !land || node.JobLand;
 
+    /// <summary>
+    /// Whether a node pulls an image of an order's image room floor (behavioralstate/spec#287): always for an order with none; else when
+    /// the lower of its image bound and the room on its engine's disk is the floor or more. A node that said neither meets it not. While an
+    /// order runs on it (<paramref name="running"/>), its image is not in the room it says, so the floor holds as it was. The same as
+    /// Windlet.Api's Placement, which offers the size.
+    /// </summary>
+    public static bool HasImageRoom(BoardNode node, long? floorBytes, bool running = false) =>
+        floorBytes is not > 0 || running || ImageMost(node) is { } most && most >= floorBytes;
+
+    /// <summary>The most image a node pulls: the lower of its bound and its room, either when it said one; null when it said neither.</summary>
+    public static long? ImageMost(BoardNode node) => (node.ImageBoundBytes, node.ImageRoomBytes) switch
+    {
+        ({ } bound, { } room) => Math.Min(bound, room),
+        ({ } bound, null) => bound,
+        (null, { } room) => room,
+        _ => null
+    };
+
+    /// <summary>Whether a node's link meets an order's link floor (spec#287): always for an order with none; else when the speed it measured is the floor or more. A node that measured none meets it not.</summary>
+    public static bool HasLink(BoardNode node, long? floorBytesPerSecond) =>
+        floorBytesPerSecond is not > 0 || node.DownloadBytesPerSecond is { } rate && rate >= floorBytesPerSecond;
+
     public static bool HasDisk(BoardNode node, long? diskBytes, long held = 0) =>
         diskBytes is not > 0 || node.FreeDiskBytes is not { } free || free - held >= diskBytes;
 

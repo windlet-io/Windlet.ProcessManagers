@@ -81,6 +81,7 @@ public static class MarketDecisions
         var diskOf = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var o in board.Orders) diskOf.TryAdd(o.Order, o.DiskBytes ?? 0);
         foreach (var p in inFlight.Where(p => !placed.Contains(p.Order))) HoldDisk(p.NodeId, diskOf.GetValueOrDefault(p.Order));
+        var running = board.Orders.Where(o => o.Placed).Select(o => o.NodeId!).ToHashSet(StringComparer.Ordinal);
         var inputWait = TimeSpan.FromSeconds(board.InputSeconds ?? DefaultInputSeconds);
         var outputWait = TimeSpan.FromSeconds(board.OutputSeconds ?? DefaultOutputSeconds);
 
@@ -103,7 +104,7 @@ public static class MarketDecisions
             }
             if (placing.Contains(order.Order)) continue;
 
-            if (FreeDevice(order, up.Values, held, holding, disks) is { } free)
+            if (FreeDevice(order, up.Values, held, holding, disks, running) is { } free)
             {
                 held.Add((free.Node.NodeId, free.Device));
                 Hold(free.Node.NodeId, order.HostMemoryBytes ?? 0);
@@ -130,16 +131,17 @@ public static class MarketDecisions
     /// The smallest free device that meets the order's floors, by its memory, on any node that can take it: a small order takes a
     /// MIG instance before a whole card, a larger one the closest card that holds it, and an order spills onto a bigger device only
     /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. A node draining to upgrade
-    /// itself takes none of it, nor does one the edge holds for its build's contract (spec#134). An order by an offer or a filter takes only a device whose reported name one of its accepted offers names: the
+    /// itself takes none of it, nor does one the edge holds for its build's contract (spec#134), nor one under the order's node floors, its image room and its link (spec#287). An order by an offer or a filter takes only a device whose reported name one of its accepted offers names: the
     /// cheapest such offer wins, then the smallest device within it, and a device no accepted offer names takes none of it (spec#253).
     /// </summary>
     private static (BoardNode Node, string Device, string? Offer)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
-        IReadOnlyDictionary<string, long> disks)
+        IReadOnlyDictionary<string, long> disks, IReadOnlySet<string> running)
     {
         (BoardNode Node, string Device, string? Offer)? best = null;
         var bestPrice = decimal.MaxValue;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))
+            && Fit.HasImageRoom(n, order.ImageRoomFloorBytes, running.Contains(n.NodeId)) && Fit.HasLink(n, order.DownloadFloorBytesPerSecond)))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

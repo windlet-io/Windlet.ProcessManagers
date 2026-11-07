@@ -147,13 +147,15 @@ public class MarketStateTests
         var state = new MarketState();
         state.Load(Of([], []), Now);
         state.Apply(new MarketChange.NodeRegistered("n-1", "op", "lab-a"), Now);
-        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now, 32 * Gb, FreeDiskBytes: 100 * Gb, ImageBoundBytes: 25 * Gb)), Is.True);
+        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now, 32 * Gb, FreeDiskBytes: 100 * Gb, ImageBoundBytes: 25 * Gb, ImageRoomBytes: 60 * Gb, DownloadBytesPerSecond: 20_000_000)), Is.True);
         var node = state.Snapshot(Pulse).Nodes.Single();
         Assert.That((node.FreeDiskBytes, node.ImageBoundBytes), Is.EqualTo(((long?)(100 * Gb), (long?)(25 * Gb))), "its free disk and image bound");
+        Assert.That((node.ImageRoomBytes, node.DownloadBytesPerSecond), Is.EqualTo(((long?)(60 * Gb), (long?)20_000_000)), "its image room and link");
 
         state.Load(Of([], [Node(heard: Now.AddMinutes(-10))]), Now.AddSeconds(5));
         node = state.Snapshot(Pulse).Nodes.Single();
         Assert.That((node.FreeDiskBytes, node.ImageBoundBytes), Is.EqualTo(((long?)(100 * Gb), (long?)(25 * Gb))), "a board behind the readings does not take them back");
+        Assert.That(node.ImageRoomBytes, Is.EqualTo((long?)(60 * Gb)), "nor its image room");
 
         state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now.AddSeconds(10), 32 * Gb));
         node = state.Snapshot(Pulse).Nodes.Single();
@@ -223,6 +225,10 @@ public class MarketStateTests
         json["nodes"]![0]!["free_disk_bytes"] = 400 * Gb;
         json["nodes"]![0]!["image_bound_bytes"] = 25 * Gb;
         json["nodes"]![0]!["draining"] = true;
+        json["nodes"]![0]!["image_room_bytes"] = 5 * Gb;
+        json["nodes"]![0]!["download_bytes_per_second"] = 2_400_000;
+        json["orders"]![0]!["image_room_floor_bytes"] = 50 * Gb;
+        json["orders"]![0]!["download_floor_bytes_per_second"] = 15_000_000;
         json["nodes"]![0]!["held"] = true;
         json["orders"]![0]!["image_bytes"] = 9 * Gb;
         json["nodes"]![0]!["job_network"] = true;
@@ -237,6 +243,8 @@ public class MarketStateTests
         Assert.That((board.Orders[0].Port, board.Nodes[0].JobPort), Is.EqualTo(((int?)8080, true)));
         Assert.That((board.Orders[0].Land, board.Nodes[0].JobLand), Is.EqualTo((true, true)));
         Assert.That(board.Nodes[0].Held, Is.True, "the board's hold, as the edge reads it");
+        Assert.That((board.Orders[0].ImageRoomFloorBytes, board.Orders[0].DownloadFloorBytesPerSecond, board.Nodes[0].ImageRoomBytes, board.Nodes[0].DownloadBytesPerSecond),
+            Is.EqualTo(((long?)50 * Gb, (long?)15_000_000, (long?)5 * Gb, (long?)2_400_000)), "the node floors, an order's and a node's own");
         Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
         Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));
