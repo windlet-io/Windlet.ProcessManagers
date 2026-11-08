@@ -35,6 +35,27 @@ public static class MarketEvents
 {
     /// <summary>The Market's streams, the filter on the server.</summary>
     public const string StreamPrefix = "WindletMarket-";
+
+    /// <summary>The platform's settings stream, Windlet.Accounting's ConfiguringPlatform under the platform's id: a setting market-pm
+    /// places by, set there, has it read the board again (<see cref="SettingMoved"/>).</summary>
+    public static string SettingsStream(string platformTenantId) => $"WindletAccounting-ConfiguringPlatform-{platformTenantId}";
+
+    public const string OwnNodesOnly = "market.own_nodes_only";
+
+    /// <summary>Whether an event is a platform setting market-pm places by, set again: market.own_nodes_only (spec#290).</summary>
+    public static bool SettingMoved(string type, byte[] data)
+    {
+        if (type != "PlatformSettingSetV1") return false;
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(data) is System.Text.Json.Nodes.JsonObject o
+                && (o["Name"] ?? o["name"]) is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var name) && name == OwnNodesOnly;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
     public const string OrderingPrefix = "WindletMarket-Ordering-";
     public const string HostingPrefix = "WindletMarket-Hosting-";
     /// <summary>The facts a node reports that end its order (best-peer's), as the Synchroniser ends it on them.</summary>

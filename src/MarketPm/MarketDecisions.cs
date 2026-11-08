@@ -104,7 +104,7 @@ public static class MarketDecisions
             }
             if (placing.Contains(order.Order)) continue;
 
-            if (FreeDevice(order, up.Values, held, holding, disks, running) is { } free)
+            if (FreeDevice(order, up.Values, held, holding, disks, running, board.OwnNodesOnly) is { } free)
             {
                 held.Add((free.Node.NodeId, free.Device));
                 Hold(free.Node.NodeId, order.HostMemoryBytes ?? 0);
@@ -133,14 +133,15 @@ public static class MarketDecisions
     /// once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. A node draining to upgrade
     /// itself takes none of it, nor does one the edge holds for its build's contract (spec#134), nor one under the order's node floors, its image room and its link (spec#287). An order by an offer or a filter takes only a device whose reported name one of its accepted offers names: the
     /// cheapest such offer wins, then the smallest device within it, and a device no accepted offer names takes none of it (spec#253).
+    /// While the platform's market.own_nodes_only holds, only a node of the order's own account takes it (spec#290, the private fleet).
     /// </summary>
     private static (BoardNode Node, string Device, string? Offer)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
-        IReadOnlyDictionary<string, long> disks, IReadOnlySet<string> running)
+        IReadOnlyDictionary<string, long> disks, IReadOnlySet<string> running, bool ownNodesOnly)
     {
         (BoardNode Node, string Device, string? Offer)? best = null;
         var bestPrice = decimal.MaxValue;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && (!ownNodesOnly || string.Equals(n.TenantId, order.TenantId, StringComparison.Ordinal)) && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))
             && Fit.HasImageRoom(n, order.ImageRoomFloorBytes, running.Contains(n.NodeId)) && Fit.HasLink(n, order.DownloadFloorBytesPerSecond)))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {

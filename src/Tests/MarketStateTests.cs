@@ -248,6 +248,9 @@ public class MarketStateTests
         Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
         Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));
+        Assert.That(board.OwnNodesOnly, Is.False, "a board that does not say places as the marketplace does");
+        json["settings"]!["market_own_nodes_only"] = true;
+        Assert.That(Board.Parse(json.ToJsonString(), out _)!.OwnNodesOnly, Is.True, "the platform's market.own_nodes_only (spec#290)");
     }
 
     [Test]

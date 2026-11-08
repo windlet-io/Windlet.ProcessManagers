@@ -29,6 +29,18 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void While_own_nodes_only_holds_an_order_goes_only_to_a_node_of_its_own_account()
+    {
+        var order = Queued();
+        var strangers = Node("n-1");
+        var own = Node("n-2") with { TenantId = order.TenantId };
+        Assert.That(Decide(Of([order], [strangers]) with { OwnNodesOnly = true }), Is.Empty, "another account's free node never takes it (spec#290)");
+        var place = Decide(Of([order], [strangers, own]) with { OwnNodesOnly = true }).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
+        Assert.That(Decide(Of([order], [strangers])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-1"), "with the setting off, the market places it on any node");
+    }
+
+    [Test]
     public void A_node_heard_and_holding_a_key_comes_up()
     {
         var up = Decide(Of(nodes: [Node(state: "registered")])).Single();

@@ -76,7 +76,7 @@ public sealed record TelemetryPulse(DateTime? PulseAt, bool CaughtUp);
 public sealed record BoardOutput(string Order, string TenantId, DateTime EndedAt, string? NodeId, long? DiskBytes);
 
 public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<BoardNode> Nodes, TelemetryPulse Telemetry, IReadOnlyList<BoardOutput>? Outputs = null,
-    int? InputSeconds = null, int? OutputSeconds = null)
+    int? InputSeconds = null, int? OutputSeconds = null, bool OwnNodesOnly = false)
 {
     /// <summary>The board, or null with the reason when the answer is not one: nothing is decided on half a board.</summary>
     public static Board? Parse(string json, out string? why)
@@ -95,7 +95,8 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
                 new TelemetryPulse(Date(telemetry, "pulse_at"), Value<bool>(telemetry, "caught_up") ?? false),
                 root["outputs"] is JsonArray outputs ? outputs.Select(o => ToOutput(o as JsonObject ?? throw new FormatException("an output is not an object"))).ToList() : null,
                 root["settings"] is JsonObject settings ? Value<int>(settings, "storage_input_seconds") : null,
-                root["settings"] is JsonObject waits ? Value<int>(waits, "storage_output_seconds") : null);
+                root["settings"] is JsonObject waits ? Value<int>(waits, "storage_output_seconds") : null,
+                root["settings"] is JsonObject own && (Value<bool>(own, "market_own_nodes_only") ?? false));
             why = null;
             return board;
         }

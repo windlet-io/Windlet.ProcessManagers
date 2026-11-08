@@ -24,6 +24,7 @@ public sealed class MarketState
     private readonly Dictionary<string, DateTime> _gone = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BoardOutput> _outputs = new(StringComparer.Ordinal);
     private int? _inputSeconds, _outputSeconds;
+    private bool _ownNodesOnly;
 
     public int Orders => _orders.Count;
     public int Nodes => _nodes.Count;
@@ -42,6 +43,7 @@ public sealed class MarketState
         foreach (var output in (board.Outputs ?? []).Where(o => !_gone.ContainsKey(OutputKey(o.Order)))) _outputs[output.Order] = output;
         _inputSeconds = board.InputSeconds;
         _outputSeconds = board.OutputSeconds;
+        _ownNodesOnly = board.OwnNodesOnly;
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
             _nodes[node.NodeId] = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
@@ -121,7 +123,7 @@ public sealed class MarketState
     /// <summary>The board to decide on: every live order, oldest first, and every node.</summary>
     public Board Snapshot(TelemetryPulse pulse) =>
         new(_orders.Values.OrderBy(o => o.QueuedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _nodes.Values.ToList(), pulse,
-            _outputs.Values.OrderBy(o => o.EndedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _inputSeconds, _outputSeconds);
+            _outputs.Values.OrderBy(o => o.EndedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _inputSeconds, _outputSeconds, _ownNodesOnly);
 
     private static string OutputKey(string order) => $"output|{order}";
 

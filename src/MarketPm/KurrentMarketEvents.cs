@@ -5,9 +5,9 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// <see cref="IMarketEvents"/> on KurrentDB: <c>SubscribeToAll(FromAll.End)</c> filtered on the server to the market's streams,
-/// as Sudio's process managers subscribe.
+/// as Sudio's process managers subscribe, and to the platform's settings stream, whose market.own_nodes_only it places by (spec#290).
 /// </summary>
-public sealed class KurrentMarketEvents(KurrentDBClient store) : IMarketEvents
+public sealed class KurrentMarketEvents(KurrentDBClient store, MarketPmSettings settings) : IMarketEvents
 {
     public static KurrentDBClient Connect(string link)
     {
@@ -28,7 +28,7 @@ public sealed class KurrentMarketEvents(KurrentDBClient store) : IMarketEvents
 
     public async IAsyncEnumerable<MarketSignal> SubscribeAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        var filter = new SubscriptionFilterOptions(StreamFilter.Prefix(MarketEvents.StreamPrefix));
+        var filter = new SubscriptionFilterOptions(StreamFilter.Prefix(MarketEvents.StreamPrefix, MarketEvents.SettingsStream(settings.PlatformTenantId)));
         await using var subscription = store.SubscribeToAll(FromAll.End, filterOptions: filter, cancellationToken: ct);
         await foreach (var message in subscription.Messages.WithCancellation(ct))
         {
