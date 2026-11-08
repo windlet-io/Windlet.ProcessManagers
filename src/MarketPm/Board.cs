@@ -11,6 +11,12 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// </summary>
 public sealed record BoardOffer(string Offer, decimal PricePerSecond, IReadOnlyList<string> DeviceNames)
 {
+    /// <summary>
+    /// The offer an order by its account's own card is taken with (spec#291, the private fleet; Windlet.Api's Placement.OwnOffer): a card its own
+    /// nodes report, at no price. No menu offer is named so, and an order that accepts it goes only to a node of its own account.
+    /// </summary>
+    public const string Own = "own";
+
     public bool Names(string? deviceName) =>
         deviceName?.Trim() is { Length: > 0 } name && DeviceNames.Any(d => string.Equals(d.Trim(), name, StringComparison.OrdinalIgnoreCase));
 
@@ -46,6 +52,8 @@ public sealed record BoardOrder(
     /// <summary>Since when it waits for a node: queued, or queued again after its node failed it.</summary>
     public DateTime WaitingSince => RequeuedAt ?? QueuedAt;
     public bool Tried(string nodeId) => TriedNodes?.Contains(nodeId) == true;
+    /// <summary>Whether it was taken by its account's own card (<see cref="BoardOffer.Own"/>), so only a node of its own account takes it.</summary>
+    public bool ByOwnCard => Accepted?.Any(a => string.Equals(a.Offer, BoardOffer.Own, StringComparison.Ordinal)) == true;
 }
 
 /// <summary>

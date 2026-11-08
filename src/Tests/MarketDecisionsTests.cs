@@ -41,6 +41,18 @@ public class MarketDecisionsTests
     }
 
     [Test]
+    public void An_order_by_its_accounts_own_card_goes_only_to_a_node_of_its_own_account_whatever_the_setting()
+    {
+        var order = Queued() with { Accepted = [new BoardOffer(BoardOffer.Own, 0m, ["NVIDIA H100 80GB HBM3"])] };
+        var strangers = Node("n-1", devices: Device(memory: 80 * Gb, name: "NVIDIA H100 80GB HBM3"));
+        var ownOther = Node("n-2", devices: Device(name: "NVIDIA L40S")) with { TenantId = order.TenantId };
+        Assert.That(Decide(Of([order], [strangers, ownOther])), Is.Empty, "another account's H100 never takes it with the setting off, and its own L40S is not the card it named (spec#291)");
+        var own = Node("n-3", devices: Device(memory: 80 * Gb, name: "NVIDIA H100 80GB HBM3")) with { TenantId = order.TenantId };
+        var place = Decide(Of([order], [strangers, ownOther, own])).Single();
+        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>(), place.Data["Offer"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-3", BoardOffer.Own)));
+    }
+
+    [Test]
     public void A_node_heard_and_holding_a_key_comes_up()
     {
         var up = Decide(Of(nodes: [Node(state: "registered")])).Single();
