@@ -254,6 +254,19 @@ public class MarketStateTests
     }
 
     [Test]
+    public void Own_nodes_only_set_is_folded_as_a_set_and_a_board_read_before_it_was_projected_is_overruled_by_the_fold_replayed_after()
+    {
+        var state = new MarketState();
+        Assert.That(state.Apply(new MarketChange.OwnNodesOnly(true), Now), Is.True);
+        Assert.That(state.Snapshot(new TelemetryPulse(Now, true)).OwnNodesOnly, Is.True, "placement follows the event at once, with no read");
+        Assert.That(state.Apply(new MarketChange.OwnNodesOnly(true), Now), Is.False, "the same value again changes nothing");
+        state.Load(Of(), Now);
+        Assert.That(state.Snapshot(new TelemetryPulse(Now, true)).OwnNodesOnly, Is.False, "a board read before the index had it says off");
+        state.Apply(new MarketChange.OwnNodesOnly(true), Now);
+        Assert.That(state.Snapshot(new TelemetryPulse(Now, true)).OwnNodesOnly, Is.True, "folded again after the read, as every event since live is");
+    }
+
+    [Test]
     public void A_deleted_order_takes_its_pending_output_with_it_and_an_order_without_a_disk_expects_none()
     {
         var state = new MarketState();

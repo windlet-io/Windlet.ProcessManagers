@@ -24,6 +24,8 @@ public abstract record MarketChange
     public sealed record NodeStatus(string NodeId, string Status, bool? Holds) : MarketChange;
     /// <summary>A stream deleted (an account cleaned up): its order or node is gone.</summary>
     public sealed record Deleted(string? Order, string? NodeId) : MarketChange;
+    /// <summary>The platform's market.own_nodes_only set (spec#290): while on, a node takes only orders of its own account.</summary>
+    public sealed record OwnNodesOnly(bool On) : MarketChange;
 }
 
 /// <summary>
@@ -37,25 +39,27 @@ public static class MarketEvents
     public const string StreamPrefix = "WindletMarket-";
 
     /// <summary>The platform's settings stream, Windlet.Accounting's ConfiguringPlatform under the platform's id: a setting market-pm
-    /// places by, set there, has it read the board again (<see cref="SettingMoved"/>).</summary>
+    /// places by, set there, is folded from the event itself, as a set, never by reading the board again (spec#290).</summary>
     public static string SettingsStream(string platformTenantId) => $"WindletAccounting-ConfiguringPlatform-{platformTenantId}";
 
-    public const string OwnNodesOnly = "market.own_nodes_only";
+    public const string OwnNodesOnlySetting = "market.own_nodes_only";
 
-    /// <summary>Whether an event is a platform setting market-pm places by, set again: market.own_nodes_only (spec#290).</summary>
-    public static bool SettingMoved(string type, byte[] data)
+    /// <summary>A platform setting market-pm places by, from its PlatformSettingSetV1: market.own_nodes_only, on at "1"; null for any other.</summary>
+    private static MarketChange? Setting(ReadOnlySpan<byte> data)
     {
-        if (type != "PlatformSettingSetV1") return false;
         try
         {
-            return System.Text.Json.Nodes.JsonNode.Parse(data) is System.Text.Json.Nodes.JsonObject o
-                && (o["Name"] ?? o["name"]) is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var name) && name == OwnNodesOnly;
+            using var body = JsonDocument.Parse(data.ToArray());
+            return body.RootElement.ValueKind == JsonValueKind.Object && Text(body.RootElement, "Name") == OwnNodesOnlySetting
+                ? new MarketChange.OwnNodesOnly(Text(body.RootElement, "Value") == "1")
+                : null;
         }
-        catch (System.Text.Json.JsonException)
+        catch (JsonException)
         {
-            return false;
+            return null;
         }
     }
+
     public const string OrderingPrefix = "WindletMarket-Ordering-";
     public const string HostingPrefix = "WindletMarket-Hosting-";
     /// <summary>The facts a node reports that end its order (best-peer's), as the Synchroniser ends it on them.</summary>
@@ -126,6 +130,7 @@ public static class MarketEvents
             return stream.StartsWith(OrderingPrefix, StringComparison.Ordinal) ? new MarketChange.Deleted(stream[OrderingPrefix.Length..], null)
                 : stream.StartsWith(HostingPrefix, StringComparison.Ordinal) ? new MarketChange.Deleted(null, stream[HostingPrefix.Length..])
                 : null;
+        if (eventType == "PlatformSettingSetV1") return Setting(data);
         if (!Handlers.TryGetValue(eventType, out var handler)) return null;
         try
         {

@@ -16,6 +16,19 @@ public class MarketEventsTests
     private const string Hosting = "WindletMarket-Hosting-n-1";
 
     [Test]
+    public void The_platforms_own_nodes_only_set_is_folded_from_its_value_and_every_other_setting_is_nothing()
+    {
+        var stream = MarketEvents.SettingsStream("platform-001");
+        MarketChange? Set(string name, string value) =>
+            MarketEvents.Read("PlatformSettingSetV1", stream, Encoding.UTF8.GetBytes($$"""{"Name":"{{name}}","Value":"{{value}}","SetAt":"2026-10-24T08:00:00Z"}"""), Encoding.UTF8.GetBytes("{}"));
+        Assert.That(stream, Is.EqualTo("WindletAccounting-ConfiguringPlatform-platform-001"), "Evento's stream: its category, its aggregate, the platform's id");
+        Assert.That(Set("market.own_nodes_only", "1"), Is.EqualTo(new MarketChange.OwnNodesOnly(true)), "spec#290");
+        Assert.That(Set("market.own_nodes_only", "0"), Is.EqualTo(new MarketChange.OwnNodesOnly(false)));
+        Assert.That(Set("storage.input_seconds", "1800"), Is.Null, "a setting market-pm does not place by");
+        Assert.That(MarketEvents.Read("PlatformSettingSetV1", stream, Encoding.UTF8.GetBytes("not json"), []), Is.Null);
+    }
+
+    [Test]
     public void A_job_queued_is_the_order_with_its_floors_and_its_account()
     {
         var change = Read("JobQueuedV1", Order, new JsonObject

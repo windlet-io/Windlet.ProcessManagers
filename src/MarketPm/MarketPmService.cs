@@ -134,11 +134,6 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
                 _readSinceLive.Clear();
                 (_alignAt, _alignAgainAt) = (now + TimeSpan.FromSeconds(settings.AlignSettleSeconds), null);
                 break;
-            case FromStore { Signal: MarketSignal.Event e } when MarketEvents.SettingMoved(e.Type, e.Data):
-                // The board carries the platform's market.own_nodes_only: read it again, so placement follows the setting at once (spec#290).
-                logger.LogInformation("market-pm: {Setting} was set; the board is read again", MarketEvents.OwnNodesOnly);
-                if (_aligned) _alignAgainAt = now;
-                break;
             case FromStore { Signal: MarketSignal.Event e }:
                 if (MarketEvents.Read(e.Type, e.Stream, e.Data, e.Metadata) is not { } change) break;
                 _state.Apply(change, now);

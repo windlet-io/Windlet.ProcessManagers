@@ -98,6 +98,10 @@ public sealed class MarketState
                 return true;
             case MarketChange.NodeStatus s:
                 return _nodes.TryGetValue(s.NodeId, out var moved) && Set(moved with { Status = s.Status, HoldsKey = s.Holds ?? moved.HoldsKey });
+            case MarketChange.OwnNodesOnly o:
+                if (_ownNodesOnly == o.On) return false;
+                _ownNodesOnly = o.On;
+                return true;
             case MarketChange.Deleted d:
                 var gone = false;
                 if (d.Order is { } order) { Gone(order, now); gone |= _orders.Remove(order); gone |= _outputs.Remove(order); Gone(OutputKey(order), now); }

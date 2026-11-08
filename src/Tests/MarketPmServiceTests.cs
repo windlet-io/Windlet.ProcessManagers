@@ -109,24 +109,6 @@ public class MarketPmServiceTests
     }
 
     [Test]
-    public async Task Setting_own_nodes_only_has_the_board_read_again_and_another_setting_does_not()
-    {
-        _wire.NextBoards.Enqueue(BoardJson(order: false));
-        using var service = await StartAsync();
-        _events.Raise(new MarketSignal.Live());
-        await Run(TimeSpan.FromMinutes(1), () => false);
-        Assert.That(_wire.Reads, Is.EqualTo(2));
-        static MarketSignal Setting(string name) => new MarketSignal.Event("PlatformSettingSetV1", MarketEvents.SettingsStream("platform-001"),
-            System.Text.Encoding.UTF8.GetBytes($$"""{"Name":"{{name}}","Value":"1","SetAt":"2026-10-24T08:00:00Z"}"""), System.Text.Encoding.UTF8.GetBytes("{}"));
-        _events.Raise(Setting("storage.input_seconds"));
-        await Run(TimeSpan.FromSeconds(30), () => false);
-        Assert.That(_wire.Reads, Is.EqualTo(2), "a setting market-pm does not place by reads nothing");
-        _events.Raise(Setting(MarketEvents.OwnNodesOnly));
-        Assert.That(await Run(TimeSpan.FromSeconds(30), () => _wire.Reads == 3), Is.True, "market.own_nodes_only set: the board, which carries it, is read again (spec#290)");
-        await service.StopAsync(CancellationToken.None);
-    }
-
-    [Test]
     public async Task An_order_the_first_read_showed_and_the_second_does_not_is_no_longer_supervised()
     {
         // The read model behind on the first read: o-1 had ended while market-pm was not subscribed. No node could take it then.

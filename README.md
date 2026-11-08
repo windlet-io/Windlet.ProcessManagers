@@ -15,8 +15,9 @@ commands on each account's route, naming itself as who each is for (`X-On-Behalf
   `JobStarted`, `JobFinished`, `JobFailed` and `JobStopped`, `NodeRegisteredV1`, `NodeStateChangedV1`, `NodeKeyReplacedV1`,
   `NodeKeyRevokedV1`, a fleet node's `NodeOnboardingStartedV1`, `NodeOnboardedV1`, `NodeOpenedV1`, `NodeClosedV1` and
   `NodeRetiredV1`, and a deleted stream; everything else is ignored). The same subscription takes the platform's settings stream,
-  `WindletAccounting-ConfiguringPlatform-<PlatformTenantId>`: a `PlatformSettingSetV1` for `market.own_nodes_only` has the board, which carries it, read
-  again at once (spec#290); every other setting is ignored.
+  `WindletAccounting-ConfiguringPlatform-<PlatformTenantId>`: a `PlatformSettingSetV1` for `market.own_nodes_only` is folded from its own `Value` (`"1"` on), as a
+  set, like every other event since the subscription was confirmed, never by reading the board again (spec#290); every other setting
+  is ignored.
 - **The nodes' readings and the edge's pulse**, on a queue of its own on Windlet.Api's `windlet-readings` fan-out exchange
   (`RabbitMqReadings`: server-named, exclusive, deleted with the connection). A reading is when a node was last heard, its
   devices, the host memory its jobs share, its free disk (`freeDiskBytes`) and the most an order's image may take on it (`imageBoundBytes`), whether it offers an order a network (`jobNetwork`), a port (`jobPort`) and landing its results (`jobLand`), whether it is draining to upgrade itself (`draining`) and whether the edge holds it for its build's contract (`held`, spec#134); the pulse (`EdgePulse`, every `EdgePulseSeconds` of Windlet.Api's) says the edge is up and takes readings.
