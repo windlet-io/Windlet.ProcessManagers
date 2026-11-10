@@ -39,9 +39,8 @@ public sealed class MarketPmSettings
     public int PulseFreshSeconds { get; set; } = 30;
     /// <summary>How long a command sent is not sent again, and a device placed on stays held, while its event has not arrived.</summary>
     public int ResendSeconds { get; set; } = 30;
-    /// <summary>How long one call to the API may take, its retries included: above the API's SettleSeconds (20), since a command the
-    /// API confirms in the store (fail-job-output) answers only once it is folded or that bound has passed, and at most
-    /// ResendSeconds, so a command is never sent again while its call is still out (spec#314).</summary>
+    /// <summary>How long one call to the API may take, a read's retries included: above the API's SettleSeconds (20), since a command
+    /// the API confirms in the store (fail-job-output) answers only once it is folded or that bound has passed (spec#314).</summary>
     public int CallSeconds { get; set; } = 25;
     /// <summary>How long a command the API did not take waits before it is sent again.</summary>
     public int RetrySeconds { get; set; } = 5;
@@ -80,7 +79,6 @@ public sealed class MarketPmSettings
                      ("RetrySeconds", RetrySeconds), ("CallSeconds", CallSeconds)
                  })
             if (value < 1) problems.Add($"ProcessManager:{name} must be at least 1");
-        if (CallSeconds > ResendSeconds) problems.Add("ProcessManager:CallSeconds must not be more than ResendSeconds, or a command is sent again while its call is still out");
         if (InvitationEmailsEnabled && InvitationEmailsPerDay < 1) problems.Add("ProcessManager:InvitationEmailsPerDay must be at least 1");
         if (InvitationEmailsEnabled && SupportEmailsPerDay < 1) problems.Add("ProcessManager:SupportEmailsPerDay must be at least 1");
         if (FundingDrawsEnabled && FundingDrawsPerDay < 1) problems.Add("ProcessManager:FundingDrawsPerDay must be at least 1");

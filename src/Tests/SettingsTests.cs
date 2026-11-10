@@ -45,26 +45,39 @@ public class SettingsTests
     }
 
     [Test]
-    public void A_call_to_the_api_outlasts_its_settle_bound_and_ends_before_the_command_is_sent_again()
+    public async Task A_call_to_the_api_outlasts_its_settle_bound_and_a_command_the_api_did_not_take_goes_once()
     {
         var settings = new MarketPmSettings
         {
             BaasApiUrl = "http://localhost:5180", BaasApiKey = "k", EventStoreLink = "esdb://127.0.0.1:2113?tls=false", BusLink = "amqp://127.0.0.1"
         };
         Assert.That(settings.CallSeconds, Is.GreaterThan(20), "the API answers a command it confirms in the store within its SettleSeconds, 20");
-        Assert.That(settings.CallSeconds, Is.LessThanOrEqualTo(settings.ResendSeconds));
-        settings.CallSeconds = settings.ResendSeconds + 1;
-        Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:CallSeconds must not be more than ResendSeconds, or a command is sent again while its call is still out" }));
         settings.CallSeconds = 0;
         Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:CallSeconds must be at least 1" }));
         settings.CallSeconds = 25;
 
+        var unavailable = new Unavailable();
         var services = new ServiceCollection();
-        services.AddHttpClient(PlatformApiClient.ClientName).AddStandardResilienceHandler(options => PlatformApiClient.Bound(options, settings));
+        services.AddHttpClient(PlatformApiClient.ClientName).ConfigurePrimaryHttpMessageHandler(() => unavailable)
+            .AddStandardResilienceHandler(options => PlatformApiClient.Bound(options, settings));
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptionsMonitor<HttpStandardResilienceOptions>>().Get($"{PlatformApiClient.ClientName}-standard");
         Assert.That(options.AttemptTimeout.Timeout, Is.EqualTo(TimeSpan.FromSeconds(25)), "an attempt is not cut at the handler's 10 s while the API still settles");
         Assert.That(options.TotalRequestTimeout.Timeout, Is.EqualTo(TimeSpan.FromSeconds(25)));
-        Assert.DoesNotThrow(() => provider.GetRequiredService<IHttpClientFactory>().CreateClient(PlatformApiClient.ClientName), "the handler's own validation holds");
+        var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(PlatformApiClient.ClientName);
+        using var answer = await client.PostAsync("http://api.windlet.test/api/best/tenants/t/commands", new StringContent("{}"));
+        Assert.That(answer.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.ServiceUnavailable));
+        Assert.That(unavailable.Calls, Is.EqualTo(1), "the API's 503 is read, and the command is not sent again by the handler");
+    }
+
+    private sealed class Unavailable : HttpMessageHandler
+    {
+        public int Calls;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Calls);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+        }
     }
 }

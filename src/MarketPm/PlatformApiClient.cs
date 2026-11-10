@@ -16,14 +16,16 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
 {
     public const string ClientName = "baas";
 
-    /// <summary>One call's bound, its retries included, is CallSeconds: an attempt is never cut before the API's own settle bound
-    /// answers it (spec#314), and the circuit breaker samples at least twice an attempt, as the handler requires.</summary>
+    /// <summary>One call's bound, a read's retries included, is CallSeconds: an attempt is never cut before the API's own settle bound
+    /// answers it (spec#314), and the circuit breaker samples at least twice an attempt, as the handler requires. A command is sent
+    /// once per call: what the API did not take is the loop's to send again, after RetrySeconds (SendAsync's false).</summary>
     public static void Bound(HttpStandardResilienceOptions options, MarketPmSettings settings)
     {
         var call = TimeSpan.FromSeconds(settings.CallSeconds);
         options.AttemptTimeout.Timeout = call;
         options.TotalRequestTimeout.Timeout = call;
         options.CircuitBreaker.SamplingDuration = call * 2;
+        options.Retry.DisableForUnsafeHttpMethods();
     }
     public const string Sender = "system:market-pm";
 

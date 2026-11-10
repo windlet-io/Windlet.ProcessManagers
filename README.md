@@ -60,9 +60,9 @@ The decisions are one pure function (`MarketDecisions`), the board and the clock
 is made from what it is for (and the order's attempt past the first), and the market guards each on its own stream, so a second read never makes a second
 placement or stop. Sends never hold the loop: a decision's commands go to the API in the background, one order's or node's
 in turn and the others side by side, and each answer comes back to the loop as an input, so one the API is slow to answer
-(it waits on the market for an event that never comes) delays no other decision. One call, its retries included, takes at most
-`CallSeconds`, above the API's own `SettleSeconds` (20) for a command it confirms in the store, so the API's answer is read
-rather than cut off and sent again (spec#314). A command being sent is not sent again until
+(it waits on the market for an event that never comes) delays no other decision. One call takes at most `CallSeconds`, a read's
+retries included, above the API's own `SettleSeconds` (20) for a command it confirms in the store, so the API's answer is
+read rather than cut off; a command goes once per call, and one the API did not take is the loop's to send again (spec#314). A command being sent is not sent again until
 answered, nor within `ResendSeconds` once taken; a placement holds its device and its order from its send until its event
 arrives (`DispatchLedger`), so no two orders land on one device. A send that fails is logged and counted, and tried again once
 `RetrySeconds` pass, twice as long after each failure in a row, an hour at most: there is no dead-letter path.
@@ -99,7 +99,7 @@ The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey`
 (the platform's credential, Windlet.Api's `PlatformApiKey`, never in a file), `PlatformTenantId` (`platform-001`),
 `ReadingsExchange` (`windlet-readings`), `AlignSettleSeconds` (2: what happened just before the confirmation reaches the
 board, the read model, a moment late), `AlignAgainSeconds` (15), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30),
-`QueueWaitSeconds` (900), `PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `CallSeconds` (25, at most `ResendSeconds`), `DispatchEnabled` (off: it
+`QueueWaitSeconds` (900), `PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `CallSeconds` (25), `DispatchEnabled` (off: it
 decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200), `SupportEmailsPerDay` (200). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
 `BUS_LINK` every Windlet component is given, from the environment (the testbed's local ones in
 `appsettings.Development.json`, as every Windlet component has them). It refuses to start without the API, its
