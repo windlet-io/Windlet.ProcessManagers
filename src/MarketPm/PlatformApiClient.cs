@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 
 namespace Windlet.ProcessManagers.MarketPm;
@@ -14,6 +15,16 @@ namespace Windlet.ProcessManagers.MarketPm;
 public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, MarketPmSettings settings, TimeProvider clock, ILogger<PlatformApiClient> logger)
 {
     public const string ClientName = "baas";
+
+    /// <summary>One call's bound, its retries included, is CallSeconds: an attempt is never cut before the API's own settle bound
+    /// answers it (spec#314), and the circuit breaker samples at least twice an attempt, as the handler requires.</summary>
+    public static void Bound(HttpStandardResilienceOptions options, MarketPmSettings settings)
+    {
+        var call = TimeSpan.FromSeconds(settings.CallSeconds);
+        options.AttemptTimeout.Timeout = call;
+        options.TotalRequestTimeout.Timeout = call;
+        options.CircuitBreaker.SamplingDuration = call * 2;
+    }
     public const string Sender = "system:market-pm";
 
     public async Task<Board?> ReadBoardAsync(CancellationToken ct)

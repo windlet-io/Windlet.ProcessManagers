@@ -56,7 +56,7 @@ internal static class Program
             {
                 ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
             });
-        baas.AddStandardResilienceHandler();
+        baas.AddStandardResilienceHandler(options => PlatformApiClient.Bound(options, settings));
         builder.Services.AddSingleton<PlatformApiClient>();
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton<IMarketEvents, KurrentMarketEvents>();

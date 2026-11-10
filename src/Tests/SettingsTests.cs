@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Options;
 using Windlet.ProcessManagers.MarketPm;
 
 namespace Tests;
@@ -39,5 +42,29 @@ public class SettingsTests
         Assert.That(settings.Problems(), Is.Empty, "the invitation emails are off: their settings stop nothing");
         settings.InvitationEmailsEnabled = true;
         Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:InvitationEmailsPerDay must be at least 1" }));
+    }
+
+    [Test]
+    public void A_call_to_the_api_outlasts_its_settle_bound_and_ends_before_the_command_is_sent_again()
+    {
+        var settings = new MarketPmSettings
+        {
+            BaasApiUrl = "http://localhost:5180", BaasApiKey = "k", EventStoreLink = "esdb://127.0.0.1:2113?tls=false", BusLink = "amqp://127.0.0.1"
+        };
+        Assert.That(settings.CallSeconds, Is.GreaterThan(20), "the API answers a command it confirms in the store within its SettleSeconds, 20");
+        Assert.That(settings.CallSeconds, Is.LessThanOrEqualTo(settings.ResendSeconds));
+        settings.CallSeconds = settings.ResendSeconds + 1;
+        Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:CallSeconds must not be more than ResendSeconds, or a command is sent again while its call is still out" }));
+        settings.CallSeconds = 0;
+        Assert.That(settings.Problems(), Is.EqualTo(new[] { "ProcessManager:CallSeconds must be at least 1" }));
+        settings.CallSeconds = 25;
+
+        var services = new ServiceCollection();
+        services.AddHttpClient(PlatformApiClient.ClientName).AddStandardResilienceHandler(options => PlatformApiClient.Bound(options, settings));
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptionsMonitor<HttpStandardResilienceOptions>>().Get($"{PlatformApiClient.ClientName}-standard");
+        Assert.That(options.AttemptTimeout.Timeout, Is.EqualTo(TimeSpan.FromSeconds(25)), "an attempt is not cut at the handler's 10 s while the API still settles");
+        Assert.That(options.TotalRequestTimeout.Timeout, Is.EqualTo(TimeSpan.FromSeconds(25)));
+        Assert.DoesNotThrow(() => provider.GetRequiredService<IHttpClientFactory>().CreateClient(PlatformApiClient.ClientName), "the handler's own validation holds");
     }
 }
