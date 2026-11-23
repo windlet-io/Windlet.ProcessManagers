@@ -101,10 +101,24 @@ public class IdleNodesTests
     public void An_idle_node_an_order_ran_on_between_two_reads_is_told_active_and_one_read_idle_off_the_board_keeps_its_stretch()
     {
         var idle = FreeNode() with { IdleSince = Free };
-        var ran = Decide(Noticing([], [idle with { FreeSince = Free.AddMinutes(5) }])).Single();
+        var ran = Decide(Noticing([], [idle with { FreeSince = Free.AddMinutes(5), OrderLeftAt = Free.AddMinutes(5) }])).Single();
         Assert.That(ran.Schema, Is.EqualTo("mark-node-active"), "an order came and went: it left the node free later than the stretch says, so the stretch is over");
         Assert.That(ran.Id, Is.EqualTo(Decide(Noticing([Placed()], [idle])).Single().Id), "the same command as an order still on it: its id is the stretch it ends");
-        Assert.That(Decide(Noticing([], [idle with { FreeSince = Free.AddMilliseconds(900) }])), Is.Empty, "the read model keeps the since to the millisecond: within a second it is the same moment");
+        Assert.That(Decide(Noticing([], [idle with { OrderLeftAt = Free.AddMilliseconds(900) }])), Is.Empty, "the read model keeps the since to the millisecond: within a second it is the same moment");
+        Assert.That(Decide(Noticing([], [idle with { FreeSince = Free.AddMinutes(5) }])), Is.Empty, "free-since alone, moved by a start or a gap, is no order: the stretch stands");
+
+        var gap = new MarketState();
+        gap.Load(Of([], [Node()]), Free);
+        gap.Watch(Free.AddMinutes(5));
+        gap.Load(Of([], [Node() with { IdleSince = Free }]), Free.AddMinutes(6));
+        Assert.That((Only(gap).FreeSince, Only(gap).IdleSince, Only(gap).OrderLeftAt), Is.EqualTo(((DateTime?)Free.AddMinutes(5), (DateTime?)Free, (DateTime?)null)));
+        Assert.That(MarketDecisions.Decide(gap.Snapshot(Pulse) with { IdleNoticeSeconds = Notice }, Now, Trusted, [], Rules), Is.Empty,
+            "a stretch learnt off the board after a gap moved free-since is not ended: no order left the node");
+        gap.Apply(new MarketChange.OrderQueued(Queued()), Now);
+        gap.Apply(new MarketChange.OrderPlaced(Queued().Order, "n-1", "gpu-0", Now), Now);
+        gap.Apply(new MarketChange.OrderEnded(Queued().Order), Now.AddSeconds(5));
+        Assert.That(Schemas(MarketDecisions.Decide(gap.Snapshot(Pulse) with { IdleNoticeSeconds = Notice }, Now.AddSeconds(6), Trusted, [], Rules)), Is.EqualTo(new[] { "mark-node-active" }),
+            "an order that came and went is seen leaving, and ends it");
 
         var state = new MarketState();
         state.Load(Of([], [Node() with { IdleSince = Free }]), Now);

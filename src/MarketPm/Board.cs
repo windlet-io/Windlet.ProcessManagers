@@ -63,11 +63,12 @@ public sealed record BoardOrder(
 /// order's image may take on it, the room for images on its engine's disk and the speed its link measured (each null when its readings said none), whether it offers an order a network, whether it offers one a port, whether it is draining to upgrade itself, and whether the edge holds it for a build
 /// below the contracts the platform serves (spec#134: nothing is placed on either). <c>IdleSince</c> is the idle stretch the market has told and
 /// not ended (spec#333; the board's <c>idle_since</c>, <c>NodeIdledV1</c>'s <c>Since</c>), null when it is not idle. <c>FreeSince</c> is market-pm's own
-/// process state, never on the wire: since when it has had nothing placed on it, as market-pm itself saw (<see cref="MarketState"/>).
+/// process state, never on the wire: since when it has had nothing placed on it, as market-pm itself saw (<see cref="MarketState"/>); <c>OrderLeftAt</c>,
+/// its own too, is when it last saw an order leave the node, which a start or a gap in the subscription never moves.
 /// </summary>
 public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null,
     string? Status = null, long? FreeDiskBytes = null, long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false,
-    long? ImageRoomBytes = null, long? DownloadBytesPerSecond = null, DateTime? IdleSince = null, DateTime? FreeSince = null)
+    long? ImageRoomBytes = null, long? DownloadBytesPerSecond = null, DateTime? IdleSince = null, DateTime? FreeSince = null, DateTime? OrderLeftAt = null)
 {
     public const string Up = "up";
     public const string Open = "open";

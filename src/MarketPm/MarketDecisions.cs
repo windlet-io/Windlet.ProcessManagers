@@ -139,10 +139,11 @@ public static class MarketDecisions
             var busy = running.Contains(node.NodeId);
             if (node.IdleSince is { } idleSince)
             {
-                // An order on it now, or one that came and went between two reads: it left the node free later than the stretch says.
-                var ranSince = node.FreeSince is { } freed && freed - idleSince > SameMoment;
+                // An order on it now, or one that came and went between two reads: market-pm saw it leave the node later than the stretch says.
+                // Never read off free-since, which a start or a gap in the subscription moves with no order at all.
+                var ranSince = node.OrderLeftAt is { } left && left - idleSince > SameMoment;
                 if (busy || ranSince)
-                    commands.Add(NodeCommand("mark-node-active", "MarkNodeActive", node, Iso(idleSince), $"{(busy ? "an order is placed on it" : $"an order ran on it until {Iso(node.FreeSince!.Value)}")}, idle since {Iso(idleSince)}"));
+                    commands.Add(NodeCommand("mark-node-active", "MarkNodeActive", node, Iso(idleSince), $"{(busy ? "an order is placed on it" : $"an order ran on it until {Iso(node.OrderLeftAt!.Value)}")}, idle since {Iso(idleSince)}"));
             }
             else if (board.TellsIdle && node.HoldsKey && node.OnMarket && !busy && !placingOn.Contains(node.NodeId)
                      && node.FreeSince is { } freeSince && now - freeSince >= TimeSpan.FromSeconds(board.IdleNoticeSeconds!.Value))

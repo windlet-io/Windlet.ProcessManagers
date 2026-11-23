@@ -44,6 +44,7 @@ public sealed class MarketState
         Forget(now);
         var heard = _nodes.Values.Where(n => n.HeardAt is not null).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         var free = _nodes.Values.Where(n => n.FreeSince is not null).ToDictionary(n => n.NodeId, n => n.FreeSince, StringComparer.Ordinal);
+        var left = _nodes.Values.Where(n => n.OrderLeftAt is not null).ToDictionary(n => n.NodeId, n => n.OrderLeftAt, StringComparer.Ordinal);
         _orders.Clear();
         _nodes.Clear();
         _outputs.Clear();
@@ -60,7 +61,7 @@ public sealed class MarketState
                 : node;
             // The idle stretch told is the board's; free-since is on no board: what market-pm saw, else this read, when it started watching.
             // A node the board says idle has been free since then at least: counting it from this read would read as an order since.
-            _nodes[node.NodeId] = read with { FreeSince = free.GetValueOrDefault(node.NodeId) ?? node.IdleSince ?? now };
+            _nodes[node.NodeId] = read with { FreeSince = free.GetValueOrDefault(node.NodeId) ?? node.IdleSince ?? now, OrderLeftAt = left.GetValueOrDefault(node.NodeId) };
         }
     }
 
@@ -201,7 +202,8 @@ public sealed class MarketState
     /// <summary>An order left the node it was placed on: the node is free from then, or from what freed it later (it came up, it was opened).</summary>
     private void Freed(string? nodeId, DateTime at)
     {
-        if (nodeId is not null && _nodes.TryGetValue(nodeId, out var node) && !(node.FreeSince >= at)) _nodes[nodeId] = node with { FreeSince = at };
+        if (nodeId is null || !_nodes.TryGetValue(nodeId, out var node)) return;
+        _nodes[nodeId] = node with { FreeSince = node.FreeSince >= at ? node.FreeSince : at, OrderLeftAt = node.OrderLeftAt >= at ? node.OrderLeftAt : at };
     }
 
     private bool Set(BoardNode node)

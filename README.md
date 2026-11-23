@@ -56,7 +56,7 @@ After every input it decides; between inputs it sleeps until the first moment th
 | a job running past its `DeadlineSeconds` | `stop-overdue-job` |
 | a stop its node did not confirm within `StopGraceSeconds` | `end-unconfirmed-stop` |
 | a node up (and not lost on this look), holding a key and on the market (the board's `status` open or none), with no order placed on it, no placement in flight to it and none decided on this look, free so for the platform setting `market.idle_node_seconds` or more (spec#333; the board's `settings.market_idle_node_seconds`, off at 0 or when it names none) and not told idle yet (the board's `idle_since`, `NodeIdledV1`) | `mark-node-idle`, with `Since`, since when it was free; once a stretch |
-| a node up and told idle (`idle_since`) with an order placed on it | `mark-node-active`; once a stretch |
+| a node up and told idle (`idle_since`) with an order placed on it, or one market-pm saw leave it later than the stretch says (it came and went between two reads) | `mark-node-active`; once a stretch. Never from free-since alone, which a start or a gap in the subscription moves with no order |
 
 Since when a node is free is market-pm's own process state, on no board (`BoardNode.FreeSince`, kept by `MarketState`): the moment the last order
 placed on it ended, was requeued off it or was deleted, or the node came up, or it was opened, whichever is latest. Market-pm does not know how
