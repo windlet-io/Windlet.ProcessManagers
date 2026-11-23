@@ -26,6 +26,12 @@ public abstract record MarketChange
     public sealed record Deleted(string? Order, string? NodeId) : MarketChange;
     /// <summary>The platform's market.own_nodes_only set (spec#290): while on, a node takes only orders of its own account.</summary>
     public sealed record OwnNodesOnly(bool On) : MarketChange;
+    /// <summary>The market told a node idle (spec#333): its stretch, since when.</summary>
+    public sealed record NodeIdled(string NodeId, DateTime Since) : MarketChange;
+    /// <summary>The market told a node's idle stretch ended: an order was placed on it.</summary>
+    public sealed record NodeIdleEnded(string NodeId) : MarketChange;
+    /// <summary>The platform's market.idle_node_seconds set (spec#333): how long a node is free before it is told idle; 0, never.</summary>
+    public sealed record IdleNotice(int Seconds) : MarketChange;
 }
 
 /// <summary>
@@ -43,16 +49,26 @@ public static class MarketEvents
     public static string SettingsStream(string platformTenantId) => $"WindletAccounting-ConfiguringPlatform-{platformTenantId}";
 
     public const string OwnNodesOnlySetting = "market.own_nodes_only";
+    public const string IdleNoticeSetting = "market.idle_node_seconds";
 
-    /// <summary>A platform setting market-pm places by, from its PlatformSettingSetV1: market.own_nodes_only, on at "1"; null for any other.</summary>
+    /// <summary>
+    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.own_nodes_only, on at "1", and
+    /// market.idle_node_seconds, a string of digits (spec#333; one that is not is nothing, and what held holds); null for any other.
+    /// </summary>
     private static MarketChange? Setting(ReadOnlySpan<byte> data)
     {
         try
         {
             using var body = JsonDocument.Parse(data.ToArray());
-            return body.RootElement.ValueKind == JsonValueKind.Object && Text(body.RootElement, "Name") == OwnNodesOnlySetting
-                ? new MarketChange.OwnNodesOnly(Text(body.RootElement, "Value") == "1")
-                : null;
+            if (body.RootElement.ValueKind != JsonValueKind.Object) return null;
+            return Text(body.RootElement, "Name") switch
+            {
+                OwnNodesOnlySetting => new MarketChange.OwnNodesOnly(Text(body.RootElement, "Value") == "1"),
+                IdleNoticeSetting => int.TryParse(Text(body.RootElement, "Value"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+                    ? new MarketChange.IdleNotice(seconds)
+                    : null,
+                _ => null
+            };
         }
         catch (JsonException)
         {
@@ -110,7 +126,9 @@ public static class MarketEvents
         ["NodeOnboardedV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "onboarded", true),
         ["NodeOpenedV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "open", null),
         ["NodeClosedV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "closed", null),
-        ["NodeRetiredV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "retired", false)
+        ["NodeRetiredV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "retired", false),
+        ["NodeIdledV1"] = (id, _, d, applies) => new MarketChange.NodeIdled(id, At(d, "Since", At(d, "IdledAt", applies))),
+        ["NodeIdleEndedV1"] = (id, _, _, _) => new MarketChange.NodeIdleEnded(id)
     };
 
     /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth, an order by an offer or a filter (spec#252), carries the floors of what it asked for as the others do; the tenth and eleventh the node floors of its size (spec#287).</summary>

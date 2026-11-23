@@ -29,6 +29,11 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// is on the market (a node of the fleet once opened, a node registered on an account until closed) and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
 /// on this read, still holds the order's (a device is free when it is not busy, runs no live order and is held by no placement in
 /// flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
+/// <item>A node up, holding a key and on the market, with no order placed on it and no placement in flight to it or decided on this read, free for
+/// the platform's market.idle_node_seconds or more (off at 0 or none) and not told idle yet: told idle, since when it was free (spec#333). A node
+/// told idle with an order placed on it: told active. Each at most once a stretch: the first's id is the node and the since, the second's the
+/// node and the idle stretch it ends, the market guards each on the node's stream, and once its event is folded (NodeIdledV1 sets the
+/// stretch, NodeIdleEndedV1 clears it) nothing more is decided; until then a second send is the same command.</item>
 /// </list>
 /// </summary>
 public static class MarketDecisions
@@ -64,6 +69,7 @@ public static class MarketDecisions
         }
 
         var up = board.Nodes.Where(n => n.IsUp && !lostNow.Contains(n.NodeId)).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
+        var placingOn = inFlight.Select(p => p.NodeId).ToHashSet(StringComparer.Ordinal);
         var held = new HashSet<(string, string)>(board.Orders.Where(o => o.Placed && o.Device is not null).Select(o => (o.NodeId!, o.Device!)));
         held.UnionWith(inFlight.Select(p => (p.NodeId, p.Device)));
         var placing = inFlight.Select(p => p.Order).ToHashSet(StringComparer.Ordinal);
@@ -107,6 +113,7 @@ public static class MarketDecisions
             if (FreeDevice(order, up.Values, held, holding, disks, running, board.OwnNodesOnly) is { } free)
             {
                 held.Add((free.Node.NodeId, free.Device));
+                placingOn.Add(free.Node.NodeId);
                 Hold(free.Node.NodeId, order.HostMemoryBytes ?? 0);
                 HoldDisk(free.Node.NodeId, order.DiskBytes ?? 0);
                 (string, string)[] where = [("NodeId", free.Node.NodeId), ("Node", free.Node.Name), ("NodeTenantId", free.Node.TenantId), ("Device", free.Device)];
@@ -124,8 +131,31 @@ public static class MarketDecisions
                 commands.Add(new("fail-job-output", "FailJobOutput", output.TenantId, DeterministicId.V5($"market-pm|fail-job-output|{output.Order}|"),
                     new JsonObject { ["Order"] = output.Order, ["TenantId"] = output.TenantId, ["Reason"] = OutputNotUploadedReason },
                     $"ended at {output.EndedAt:O}, not stored in {outputWait.TotalSeconds}s"));
+
+        // Idle nodes (spec#333), after the placements, so a node given an order on this very read is not told idle. A node not up has no
+        // stretch to tell or end: the market ends it itself when the node is lost, closed or retired.
+        foreach (var node in up.Values)
+        {
+            var busy = running.Contains(node.NodeId);
+            if (node.IdleSince is { } idleSince)
+            {
+                // An order on it now, or one that came and went between two reads: it left the node free later than the stretch says.
+                var ranSince = node.FreeSince is { } freed && freed - idleSince > SameMoment;
+                if (busy || ranSince)
+                    commands.Add(NodeCommand("mark-node-active", "MarkNodeActive", node, Iso(idleSince), $"{(busy ? "an order is placed on it" : $"an order ran on it until {Iso(node.FreeSince!.Value)}")}, idle since {Iso(idleSince)}"));
+            }
+            else if (board.TellsIdle && node.HoldsKey && node.OnMarket && !busy && !placingOn.Contains(node.NodeId)
+                     && node.FreeSince is { } freeSince && now - freeSince >= TimeSpan.FromSeconds(board.IdleNoticeSeconds!.Value))
+                commands.Add(NodeCommand("mark-node-idle", "MarkNodeIdle", node, Iso(freeSince), $"nothing placed on it since {Iso(freeSince)}, {board.IdleNoticeSeconds}s or more", ("Since", Iso(freeSince))));
+        }
         return commands;
     }
+
+    /// <summary>The read model keeps a moment to the millisecond: two within a second are the same one.</summary>
+    private static readonly TimeSpan SameMoment = TimeSpan.FromSeconds(1);
+
+    /// <summary>A moment as a command carries it and as an id is made from it: ISO 8601, UTC, as every time here is.</summary>
+    private static string Iso(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The smallest free device that meets the order's floors, by its memory, on any node that can take it: a small order takes a
@@ -160,10 +190,13 @@ public static class MarketDecisions
         return best;
     }
 
-    /// <summary>A node's command: its id is the node and what it was decided on (the state it leaves, the silence since its last reading).</summary>
-    private static MarketCommand NodeCommand(string schema, string type, BoardNode node, string what, string why) =>
-        new(schema, type, node.TenantId, DeterministicId.V5($"market-pm|{schema}|{node.NodeId}|{what}"),
-            new JsonObject { ["TenantId"] = node.TenantId, ["Node"] = node.Name }, why);
+    /// <summary>A node's command: its id is the node and what it was decided on (the state it leaves, the silence since its last reading, the idle stretch it starts or ends).</summary>
+    private static MarketCommand NodeCommand(string schema, string type, BoardNode node, string what, string why, params (string Name, string Value)[] fields)
+    {
+        var data = new JsonObject { ["TenantId"] = node.TenantId, ["Node"] = node.Name };
+        foreach (var (name, value) in fields) data[name] = value;
+        return new(schema, type, node.TenantId, DeterministicId.V5($"market-pm|{schema}|{node.NodeId}|{what}"), data, why);
+    }
 
     /// <summary>An order's command: its id is the order and what it decides, so a second read never makes a second one.</summary>
     private static MarketCommand OrderCommand(string schema, string type, BoardOrder order, string? what, string why, params (string Name, string Value)[] fields)

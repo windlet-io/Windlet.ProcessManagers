@@ -61,14 +61,18 @@ public sealed record BoardOrder(
 /// get-hardware-state), the host memory its latest readings say its jobs share (null when they said none), its status on the
 /// market (onboarding, onboarded, open, closed, retired; null for a node registered on an account), its free disk and the most an
 /// order's image may take on it, the room for images on its engine's disk and the speed its link measured (each null when its readings said none), whether it offers an order a network, whether it offers one a port, whether it is draining to upgrade itself, and whether the edge holds it for a build
-/// below the contracts the platform serves (spec#134: nothing is placed on either).
+/// below the contracts the platform serves (spec#134: nothing is placed on either). <c>IdleSince</c> is the idle stretch the market has told and
+/// not ended (spec#333; the board's <c>idle_since</c>, <c>NodeIdledV1</c>'s <c>Since</c>), null when it is not idle. <c>FreeSince</c> is market-pm's own
+/// process state, never on the wire: since when it has had nothing placed on it, as market-pm itself saw (<see cref="MarketState"/>).
 /// </summary>
 public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null,
     string? Status = null, long? FreeDiskBytes = null, long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false,
-    long? ImageRoomBytes = null, long? DownloadBytesPerSecond = null)
+    long? ImageRoomBytes = null, long? DownloadBytesPerSecond = null, DateTime? IdleSince = null, DateTime? FreeSince = null)
 {
     public const string Up = "up";
     public const string Open = "open";
+    public const string Closed = "closed";
+    public const string Retired = "retired";
     public bool IsUp => State == Up;
     /// <summary>Whether orders are placed on it: a node of the fleet once opened, a node registered on an account until it is closed.</summary>
     public bool OnMarket => Status is null or Open;
@@ -84,8 +88,14 @@ public sealed record TelemetryPulse(DateTime? PulseAt, bool CaughtUp);
 public sealed record BoardOutput(string Order, string TenantId, DateTime EndedAt, string? NodeId, long? DiskBytes);
 
 public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<BoardNode> Nodes, TelemetryPulse Telemetry, IReadOnlyList<BoardOutput>? Outputs = null,
-    int? InputSeconds = null, int? OutputSeconds = null, bool OwnNodesOnly = false)
+    int? InputSeconds = null, int? OutputSeconds = null, bool OwnNodesOnly = false, int? IdleNoticeSeconds = null)
 {
+    /// <summary>
+    /// Whether a free node is told idle at all (spec#333): the platform's market.idle_node_seconds, the board's
+    /// <c>settings.market_idle_node_seconds</c>, is how long a node is free before it is told; null or 0 is off, and nothing is ever told idle.
+    /// </summary>
+    public bool TellsIdle => IdleNoticeSeconds is > 0;
+
     /// <summary>The board, or null with the reason when the answer is not one: nothing is decided on half a board.</summary>
     public static Board? Parse(string json, out string? why)
     {
@@ -104,7 +114,8 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
                 root["outputs"] is JsonArray outputs ? outputs.Select(o => ToOutput(o as JsonObject ?? throw new FormatException("an output is not an object"))).ToList() : null,
                 root["settings"] is JsonObject settings ? Value<int>(settings, "storage_input_seconds") : null,
                 root["settings"] is JsonObject waits ? Value<int>(waits, "storage_output_seconds") : null,
-                root["settings"] is JsonObject own && (Value<bool>(own, "market_own_nodes_only") ?? false));
+                root["settings"] is JsonObject own && (Value<bool>(own, "market_own_nodes_only") ?? false),
+                root["settings"] is JsonObject idle ? Value<int>(idle, "market_idle_node_seconds") : null);
             why = null;
             return board;
         }
@@ -133,7 +144,7 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
         Date(n, "heard_at"), n["devices"] is JsonArray devices ? (JsonArray)devices.DeepClone() : [], Value<long>(n, "host_memory_bytes"), Text(n, "status"),
         Value<long>(n, "free_disk_bytes"), Value<long>(n, "image_bound_bytes"), Value<bool>(n, "draining") ?? false,
         Value<bool>(n, "held") ?? false, Value<bool>(n, "job_network") ?? false, Value<bool>(n, "job_port") ?? false, Value<bool>(n, "job_land") ?? false,
-        Value<long>(n, "image_room_bytes"), Value<long>(n, "download_bytes_per_second"));
+        Value<long>(n, "image_room_bytes"), Value<long>(n, "download_bytes_per_second"), Date(n, "idle_since"));
 
     internal static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
 

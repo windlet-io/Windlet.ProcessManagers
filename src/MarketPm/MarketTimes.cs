@@ -3,7 +3,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// <summary>
 /// When the clock alone could change what <see cref="MarketDecisions"/> decides, with no event or reading in between: the first
 /// moment after now a node up falls silent past the bound (once the readings have been trusted for the whole bound), a queued
-/// order's wait ends, a job outlives its deadline or a stop its grace, a placed order passes its fetch bound or a pending output its upload bound. Pure. Between two of them nothing is due, so market-pm
+/// order's wait ends, a job outlives its deadline or a stop its grace, a placed order passes its fetch bound or a pending output its upload bound, a free node's idle notice ends (spec#333). Pure. Between two of them nothing is due, so market-pm
 /// sleeps until the first, and an event or a reading wakes it sooner.
 /// </summary>
 public static class MarketTimes
@@ -37,6 +37,13 @@ public static class MarketTimes
                 Due(started + TimeSpan.FromSeconds(deadline) + Past);
             if (order.Placed && order.StartedAt is null && order.StoppingSince is null && order.PlacedAt is { } placedAt)
                 Due(placedAt + TimeSpan.FromSeconds(board.InputSeconds ?? MarketDecisions.DefaultInputSeconds) + Past);
+        }
+        if (board.TellsIdle)
+        {
+            // The nodes the decision would tell idle but for the clock; one held back by a placement in flight is woken for by the ledger's lapse.
+            var busy = board.Orders.Where(o => o.Placed).Select(o => o.NodeId!).ToHashSet(StringComparer.Ordinal);
+            foreach (var node in board.Nodes.Where(n => n.IsUp && n.HoldsKey && n.OnMarket && n.IdleSince is null && !busy.Contains(n.NodeId)))
+                if (node.FreeSince is { } free) Due(free + TimeSpan.FromSeconds(board.IdleNoticeSeconds!.Value));
         }
         foreach (var output in board.Outputs ?? [])
             Due(output.EndedAt + TimeSpan.FromSeconds(board.OutputSeconds ?? MarketDecisions.DefaultOutputSeconds) + Past);

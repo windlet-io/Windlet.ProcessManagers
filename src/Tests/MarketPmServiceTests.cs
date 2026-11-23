@@ -352,6 +352,38 @@ public class MarketPmServiceTests
         await service.StopAsync(CancellationToken.None);
     }
 
+    [Test]
+    public async Task A_node_free_for_the_notice_is_told_idle_when_the_clock_reaches_it_once_and_active_when_an_order_is_placed_on_it()
+    {
+        var board = JsonNode.Parse(BoardJson(order: false))!;
+        board["settings"] = new JsonObject { ["market_idle_node_seconds"] = 60 };
+        _wire.Board = board.ToJsonString();
+        using var service = await StartAsync();
+        _events.Raise(new MarketSignal.Live());
+        Assert.That(await Run(TimeSpan.FromSeconds(90), () => _wire.Commands.Count == 1), Is.True);
+        Assert.That(_wire.Commands.Single().Schema, Is.EqualTo("mark-node-idle"));
+        Assert.That(_wire.Commands.Single().Time, Is.EqualTo(Now.AddSeconds(60)), "free since the alignment, when market-pm started watching, told on the timer and not before");
+        var sent = JsonNode.Parse(_wire.Requests.Last(r => r.Method == "POST").Body!)!;
+        var since = sent["data"]!["Since"]!.GetValue<string>();
+        Assert.That(sent["data"]!.ToJsonString(), Is.EqualTo($$"""{"TenantId":"operator","Node":"lab-a","Since":"{{since}}"}"""));
+        Assert.That(DateTime.Parse(since).ToUniversalTime(), Is.EqualTo(Now));
+
+        _events.Raise(Event("NodeIdledV1", "WindletMarket-Hosting-n-1", new JsonObject { ["Since"] = since, ["IdledAt"] = since }, Meta("n-1", "operator")));
+        await Run(TimeSpan.FromMinutes(5), () => false);
+        Assert.That(_wire.Commands.Count, Is.EqualTo(1), "its event folded: nothing more for the stretch");
+
+        _events.Raise(Queuing());
+        Assert.That(await Eventually(() => _wire.Commands.Count == 2), Is.True);
+        _events.Raise(Event("JobPlacedV1", "WindletMarket-Ordering-o-1", new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0" }, Meta("o-1")));
+        Assert.That(await Eventually(() => _wire.Commands.Count == 3), Is.True);
+        Assert.That(_wire.Commands.Select(c => c.Schema), Is.EqualTo(new[] { "mark-node-idle", "place-job", "mark-node-active" }));
+        Assert.That(JsonNode.Parse(_wire.Requests.Last(r => r.Method == "POST").Body!)!["data"]!.ToJsonString(), Is.EqualTo("""{"TenantId":"operator","Node":"lab-a"}"""));
+        _events.Raise(Event("NodeIdleEndedV1", "WindletMarket-Hosting-n-1", new JsonObject { ["EndedAt"] = since }, Meta("n-1", "operator")));
+        await Run(TimeSpan.FromMinutes(5), () => false);
+        Assert.That(_wire.Commands.Count(c => c.Schema is "mark-node-idle" or "mark-node-active"), Is.EqualTo(2), "one of each for the stretch");
+        await service.StopAsync(CancellationToken.None);
+    }
+
     private async Task<MarketPmService> StartAsync()
     {
         var api = new PlatformApiClient(new Factory(_wire), _settings, _clock, NullLogger<PlatformApiClient>.Instance);

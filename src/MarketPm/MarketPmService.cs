@@ -13,7 +13,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// too early or too late to show, each time with every event and reading folded in since the confirmation, and with every
 /// one folded in after. After every input it decides
 /// (<see cref="MarketDecisions"/>) and sends what was not sent within the window; between inputs it sleeps until the first moment
-/// the clock alone could change a decision (<see cref="MarketTimes"/>: a silence, a wait, a deadline, a stop's grace) or a
+/// the clock alone could change a decision (<see cref="MarketTimes"/>: a silence, a wait, a deadline, a stop's grace, a free node's idle notice) or a
 /// command held lapses. A send never holds the loop: the commands of one decision go to the API in the background, those about
 /// one order or node in turn and the others side by side, and each answer comes back as an input, so a command the API is slow
 /// to answer (one it waits on the market for, which never comes) delays nothing else. It decides only on a state aligned since the last confirmed subscription. Dark
@@ -130,6 +130,8 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
             case FromStore { Signal: MarketSignal.Live }:
                 logger.LogInformation("market-pm: live on '{Prefix}*'; the board is read in {Settle}s", MarketEvents.StreamPrefix, settings.AlignSettleSeconds);
                 _aligned = false;
+                // What was placed and ended while it was not subscribed was seen by nobody here: no node counts as free from before the gap.
+                _state.Watch(now);
                 _sinceLive.Clear();
                 _readSinceLive.Clear();
                 (_alignAt, _alignAgainAt) = (now + TimeSpan.FromSeconds(settings.AlignSettleSeconds), null);

@@ -14,15 +14,15 @@ commands on each account's route, naming itself as who each is for (`X-On-Behalf
   changes: `JobQueuedV1`, `JobQueuedV2` (which adds the size's host memory floor) and `JobQueuedV3` (which adds the disk), `JobQueuedV4` (which adds the image's size, `ImageBytes`, as the platform's registry holds it), `JobQueuedV6` (which adds the network it asked for, `Network`), `JobQueuedV7` (which adds the port it asked for, `Port`), `JobQueuedV8` (which adds that it lands its results, `Land`), `JobQueuedV9` (an order by an offer or a filter, spec#252, with the floors of what it asked for as the others carry them, and its `Accepted` offers, each with its price and the device names its cards are matched by), `JobQueuedV10` and `JobQueuedV11` (the eighth and ninth with the node floors of the order's size, `ImageRoomFloorBytes` and `DownloadFloorBytesPerSecond`, spec#287), `JobPlacedV1`, `JobPlacedV2` and `JobPlacedV3` (when and with what disk; the third places an order by an offer or a filter as one of its offers, spec#253), `OutputsStoredV1` and `OutputFailedV1` (an output settled), `JobStoppingV1`, `JobRequeuedV1` (its node failed it before it started: queued again as the next attempt, the node never given it again), `JobFailedV1`, `JobStoppedV1`, the `NodeFactReportedV1` facts
   `JobStarted`, `JobFinished`, `JobFailed` and `JobStopped`, `NodeRegisteredV1`, `NodeStateChangedV1`, `NodeKeyReplacedV1`,
   `NodeKeyRevokedV1`, a fleet node's `NodeOnboardingStartedV1`, `NodeOnboardedV1`, `NodeOpenedV1`, `NodeClosedV1` and
-  `NodeRetiredV1`, and a deleted stream; everything else is ignored). The same subscription takes the platform's settings stream,
+  `NodeRetiredV1`, a node's `NodeIdledV1` (its idle stretch, by its `Since`) and `NodeIdleEndedV1` (spec#333), and a deleted stream; everything else is ignored). The same subscription takes the platform's settings stream,
   `WindletAccounting-ConfiguringPlatform-<PlatformTenantId>`: a `PlatformSettingSetV1` for `market.own_nodes_only` is folded from its own `Value` (`"1"` on), as a
-  set, like every other event since the subscription was confirmed, never by reading the board again (spec#290); every other setting
-  is ignored.
+  set, like every other event since the subscription was confirmed, never by reading the board again (spec#290), and so is one for
+  `market.idle_node_seconds`, from its `Value`'s digits (spec#333); every other setting is ignored.
 - **The nodes' readings and the edge's pulse**, on a queue of its own on Windlet.Api's `windlet-readings` fan-out exchange
   (`RabbitMqReadings`: server-named, exclusive, deleted with the connection). A reading is when a node was last heard, its
   devices, the host memory its jobs share, its free disk (`freeDiskBytes`) and the most an order's image may take on it (`imageBoundBytes`), whether it offers an order a network (`jobNetwork`), a port (`jobPort`) and landing its results (`jobLand`), whether it is draining to upgrade itself (`draining`) and whether the edge holds it for its build's contract (`held`, spec#134); the pulse (`EdgePulse`, every `EdgePulseSeconds` of Windlet.Api's) says the edge is up and takes readings.
 - **The clock**, only where a bound passes with nothing in between (`MarketTimes`: a silence, a queued order's wait, a
-  job's deadline, a stop's grace, a placed order's `storage.input_seconds`, a pending output's `storage.output_seconds`), and when a command held lapses.
+  job's deadline, a stop's grace, a placed order's `storage.input_seconds`, a pending output's `storage.output_seconds`, a free node's `market.idle_node_seconds`), and when a command held lapses.
 
 `get-market-board` on the platform's tenant is read only to align: `AlignSettleSeconds` after the store subscription is confirmed
 (on start, and after a drop, so what happened while it was not subscribed is on the board), with every event and reading
@@ -55,6 +55,17 @@ After every input it decides; between inputs it sleeps until the first moment th
 | a queued order no node took within its `DeadlineSeconds`, else `QueueWaitSeconds`, counted from when it was queued, or queued again after a node failed it (`requeued_at`) | `fail-job`, `no-node-in-time` (the market's reason then says no other node could take it) |
 | a job running past its `DeadlineSeconds` | `stop-overdue-job` |
 | a stop its node did not confirm within `StopGraceSeconds` | `end-unconfirmed-stop` |
+| a node up (and not lost on this look), holding a key and on the market (the board's `status` open or none), with no order placed on it, no placement in flight to it and none decided on this look, free so for the platform setting `market.idle_node_seconds` or more (spec#333; the board's `settings.market_idle_node_seconds`, off at 0 or when it names none) and not told idle yet (the board's `idle_since`, `NodeIdledV1`) | `mark-node-idle`, with `Since`, since when it was free; once a stretch |
+| a node up and told idle (`idle_since`) with an order placed on it | `mark-node-active`; once a stretch |
+
+Since when a node is free is market-pm's own process state, on no board (`BoardNode.FreeSince`, kept by `MarketState`): the moment the last order
+placed on it ended, was requeued off it or was deleted, or the node came up, or it was opened, whichever is latest. Market-pm does not know how
+long a node was free before it watched, so a node first seen at an alignment counts from that alignment, and every node counts again from a
+store subscription confirmed after a drop, since an order placed and ended meanwhile was seen by nobody; a restart or a drop so delays a notice by
+`market.idle_node_seconds` at most and never tells a node idle for longer than market-pm saw. A stretch told is the board's `idle_since`, set by
+`NodeIdledV1` and cleared by `NodeIdleEndedV1`, and by the node closed, retired or no longer up, which the market ends with no event of its
+own. Each of the two commands goes once a stretch: `mark-node-idle`'s id is the node and the `Since`, `mark-node-active`'s the node and the idle
+stretch it ends, so a second send before its event is folded is the same command, and once folded nothing more is decided.
 
 The decisions are one pure function (`MarketDecisions`), the board and the clock in, the commands out. Each command's id
 is made from what it is for (and the order's attempt past the first), and the market guards each on its own stream, so a second read never makes a second
@@ -112,7 +123,7 @@ bash scripts/gate.sh
 dotnet run --project src/MarketPm
 ```
 
-`src/Tests` covers the decisions, the due times, the trust, the ledger and the board over made-up boards, the events and
+`src/Tests` covers the decisions, the due times, the trust, the ledger, the idle nodes and the board over made-up boards, the events and
 readings read from the payloads the Market and Windlet.Api send, the state's folds, the API client against a fake wire,
 and the whole loop on a fake clock against fake subscriptions (the board read only on a confirmation and once after, an
 event decided on with no read, the retry, a node lost only after a whole bound of trusted readings, a stale pulse or a
