@@ -165,7 +165,8 @@ public class IdleNodesTests
         Assert.That((Only(state).FreeSince, Only(state).IdleSince), Is.EqualTo(((DateTime?)Now, (DateTime?)Now.AddSeconds(5))), "free-since is market-pm's own and kept; idle-since is the board's");
         state.Load(Of([], [Node(), Node("n-2")]), Now.AddSeconds(30));
         var nodes = state.Snapshot(Pulse).Nodes.ToDictionary(n => n.NodeId, n => (n.FreeSince, n.IdleSince));
-        Assert.That(nodes["n-1"], Is.EqualTo(((DateTime?)Now, (DateTime?)null)), "the stretch the board no longer names is over");
+        Assert.That(nodes["n-1"], Is.EqualTo(((DateTime?)Now.AddSeconds(30), (DateTime?)null)),
+            "the stretch the board no longer names ended unseen: the node counts from this read, never from the since of the stretch that ended, which the market takes for that one told again");
         Assert.That(nodes["n-2"].FreeSince, Is.EqualTo(Now.AddSeconds(30)), "a node this read brings counts from this read");
     }
 
