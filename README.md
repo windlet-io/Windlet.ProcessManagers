@@ -71,7 +71,7 @@ stretch it ends, so a second send before its event is folded is the same command
 `IdleNodeEmailRejectedV1` off the accounts' and the workspaces' streams (`MarketEvents.IdleMailStreams`), the only events of theirs it folds,
 one a person, and the one that says nobody still waits (`StillOwed` 0) settles the stretch. A mail provider that decided nothing records nothing, so a command the API took is sent again
 `IdleMail.Again` later (ten minutes), with the same id, and Windlet.Accounting emails nobody twice for a stretch; after `IdleMail.For` (two
-hours from when the stretch was heard) it is asked no more, which is where an account with nobody to email ends. `NodeIdleEndedV1` drops what
+hours from when the stretch was heard) it is asked no more, which is where an account with nobody to email ends, and a workspace whose last person owed left or lost the admin role between two asks (no record then reads 0; the asks in between email nobody). `NodeIdleEndedV1` drops what
 is owed, and the same stretch heard again (an alignment folds it twice) owes nothing new. A stretch an alignment shows already told is not
 mailed, so a restart mails nobody twice, and one told while market-pm was down, or still owed when it stopped, is mailed to nobody: what is
 owed is process state, on no board.
