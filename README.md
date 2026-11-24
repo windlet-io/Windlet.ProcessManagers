@@ -10,7 +10,7 @@ live order with its floors and every node with its state, key and latest reading
 commands on each account's route, naming itself as who each is for (`X-On-Behalf-Of: system:market-pm`). Its inputs:
 
 - **The market's events**, on a LIVE KurrentDB subscription from the end of `$all`, filtered on the server to
-  `WindletMarket-*`, with no checkpoint (`MarketEvents`: a handler table keyed by event type, each read into what it
+  `WindletMarket-*` (and, for what came of an idle stretch's email alone, `WindletAccounting-Collaborating-*` and `WindletAccounting-ManagingAccount-*`), with no checkpoint (`MarketEvents`: a handler table keyed by event type, each read into what it
   changes: `JobQueuedV1`, `JobQueuedV2` (which adds the size's host memory floor) and `JobQueuedV3` (which adds the disk), `JobQueuedV4` (which adds the image's size, `ImageBytes`, as the platform's registry holds it), `JobQueuedV6` (which adds the network it asked for, `Network`), `JobQueuedV7` (which adds the port it asked for, `Port`), `JobQueuedV8` (which adds that it lands its results, `Land`), `JobQueuedV9` (an order by an offer or a filter, spec#252, with the floors of what it asked for as the others carry them, and its `Accepted` offers, each with its price and the device names its cards are matched by), `JobQueuedV10` and `JobQueuedV11` (the eighth and ninth with the node floors of the order's size, `ImageRoomFloorBytes` and `DownloadFloorBytesPerSecond`, spec#287), `JobPlacedV1`, `JobPlacedV2` and `JobPlacedV3` (when and with what disk; the third places an order by an offer or a filter as one of its offers, spec#253), `OutputsStoredV1` and `OutputFailedV1` (an output settled), `JobStoppingV1`, `JobRequeuedV1` (its node failed it before it started: queued again as the next attempt, the node never given it again), `JobFailedV1`, `JobStoppedV1`, the `NodeFactReportedV1` facts
   `JobStarted`, `JobFinished`, `JobFailed` and `JobStopped`, `NodeRegisteredV1`, `NodeStateChangedV1`, `NodeKeyReplacedV1`,
   `NodeKeyRevokedV1`, a fleet node's `NodeOnboardingStartedV1`, `NodeOnboardedV1`, `NodeOpenedV1`, `NodeClosedV1` and
@@ -69,7 +69,7 @@ own. Each of the two commands goes once a stretch: `mark-node-idle`'s id is the 
 stretch it ends, so a second send before its event is folded is the same command, and once folded nothing more is decided. The email of a stretch (`send-idle-node-email`) is asked when market-pm hears
 `NodeIdledV1` on its subscription, and it stays owed until Windlet.Accounting records what came of it: market-pm reads `IdleNodeEmailedV1` and
 `IdleNodeEmailRejectedV1` off the accounts' and the workspaces' streams (`MarketEvents.IdleMailStreams`), the only events of theirs it folds,
-and the first for a stretch settles it. A mail provider that decided nothing records nothing, so a command the API took is sent again
+one a person, and the one that says nobody still waits (`StillOwed` 0) settles the stretch. A mail provider that decided nothing records nothing, so a command the API took is sent again
 `IdleMail.Again` later (ten minutes), with the same id, and Windlet.Accounting emails nobody twice for a stretch; after `IdleMail.For` (two
 hours from when the stretch was heard) it is asked no more, which is where an account with nobody to email ends. `NodeIdleEndedV1` drops what
 is owed, and the same stretch heard again (an alignment folds it twice) owes nothing new. A stretch an alignment shows already told is not

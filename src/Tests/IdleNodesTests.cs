@@ -200,10 +200,12 @@ public class IdleNodesTests
     public void The_accounts_components_record_of_an_email_is_read_off_its_streams()
     {
         var meta = System.Text.Encoding.UTF8.GetBytes("""{"$correlationId":"7C1E2D3F-4a5b-4c6d-8e9f-0a1b2c3d4e5f","$applies":"2026-10-24T08:30:00Z"}""");
-        var data = System.Text.Encoding.UTF8.GetBytes("""{"Node":"lab-a","Since":"2026-10-24T07:50:00Z","MemberId":"m-1","EmailedAt":"2026-10-24T08:30:00Z"}""");
+        var data = System.Text.Encoding.UTF8.GetBytes("""{"Node":"lab-a","Since":"2026-10-24T07:50:00Z","MemberId":"m-1","StillOwed":0,"EmailedAt":"2026-10-24T08:30:00Z"}""");
         foreach (var (type, stream) in new[] { ("IdleNodeEmailedV1", "WindletAccounting-Collaborating-7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"), ("IdleNodeEmailRejectedV1", "WindletAccounting-ManagingAccount-7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f") })
             Assert.That(MarketEvents.Read(type, stream, data, meta), Is.EqualTo(new MarketChange.IdleMailSettled("7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", "lab-a", Free)), type);
         Assert.That(MarketEvents.Read("IdleNodeEmailedV1", "WindletAccounting-Collaborating-x", System.Text.Encoding.UTF8.GetBytes("""{"Node":"lab-a"}"""), meta), Is.Null, "no stretch named");
+        var waiting = System.Text.Encoding.UTF8.GetBytes("""{"Node":"lab-a","Since":"2026-10-24T07:50:00Z","MemberId":"m-1","StillOwed":1,"EmailedAt":"2026-10-24T08:30:00Z"}""");
+        Assert.That(MarketEvents.Read("IdleNodeEmailedV1", "WindletAccounting-Collaborating-x", waiting, meta), Is.Null, "another of the workspace's people still waits: the stretch is asked again");
     }
 
     // ── the clock ──

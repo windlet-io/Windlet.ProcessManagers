@@ -30,7 +30,7 @@ public abstract record MarketChange
     public sealed record NodeIdled(string NodeId, DateTime Since) : MarketChange;
     /// <summary>The market told a node's idle stretch ended: an order was placed on it.</summary>
     public sealed record NodeIdleEnded(string NodeId) : MarketChange;
-    /// <summary>The accounts' component recorded what came of an idle stretch's email, sent or refused for good: nothing more is asked for it.</summary>
+    /// <summary>The accounts' component recorded what came of an idle stretch's email, sent or refused for good, for the last person owed it: nothing more is asked for it.</summary>
     public sealed record IdleMailSettled(string TenantId, string Node, DateTime Since) : MarketChange;
     /// <summary>The platform's market.idle_node_seconds set (spec#333): how long a node is free before it is told idle; 0, never.</summary>
     public sealed record IdleNotice(int Seconds) : MarketChange;
@@ -149,7 +149,8 @@ public static class MarketEvents
         Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;
 
     private static MarketChange? MailSettled(string account, string? tenant, JsonElement d, DateTime applies) =>
-        Text(d, "Node") is { } node && Date(d, "Since") is { } since ? new MarketChange.IdleMailSettled(account.ToLowerInvariant(), node, since) : null;
+        // One event a person: the stretch is settled by the one that says nobody still waits (StillOwed 0).
+        Text(d, "Node") is { } node && Date(d, "Since") is { } since && (Int(d, "StillOwed") ?? 0) == 0 ? new MarketChange.IdleMailSettled(account.ToLowerInvariant(), node, since) : null;
 
     /// <summary>What an event changes, or null for one market-pm ignores or cannot read.</summary>
     public static MarketChange? Read(string eventType, string stream, ReadOnlySpan<byte> data, ReadOnlySpan<byte> metadata)
