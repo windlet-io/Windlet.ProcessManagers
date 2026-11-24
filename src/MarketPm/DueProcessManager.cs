@@ -31,10 +31,13 @@ public abstract class DueProcessManager(IDueEvents events, PlatformApiClient api
     private readonly DueQueue _mail = new(kind.PerDay, TimeSpan.FromSeconds(settings.RetrySeconds), kind.What);
     private bool _aligned, _readFull;
     private DateTime? _alignAt, _alignAgainAt;
-    private long _failedSends;
+    private long _failedSends, _handled;
 
     /// <summary>The sends that failed since the start: each is tried again once its retry window passes.</summary>
     public long FailedSends => Interlocked.Read(ref _failedSends);
+
+    /// <summary>The inputs the loop has handled since the start (events, answers, drops): what a test waits on before it moves the clock, never a delay.</summary>
+    public long Handled => Interlocked.Read(ref _handled);
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -62,7 +65,11 @@ public abstract class DueProcessManager(IDueEvents events, PlatformApiClient api
             while (true)
             {
                 await WaitAsync(NextWake(), ct);
-                while (_inputs.Reader.TryRead(out var input)) Handle(input);
+                while (_inputs.Reader.TryRead(out var input))
+                {
+                    Handle(input);
+                    Interlocked.Increment(ref _handled);
+                }
                 if (_alignAt is { } align && Now >= align) await AlignAsync(ct);
                 if (_alignAgainAt is { } again && Now >= again) await AlignAgainAsync(ct);
                 if (!_aligned) continue;

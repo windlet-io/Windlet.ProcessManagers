@@ -44,7 +44,7 @@ public class FundingProcessManagerTests
 
     private static async Task<bool> Eventually(Func<bool> holds)
     {
-        for (var i = 0; i < 400 && !holds(); i++) await Task.Delay(10);
+        for (var i = 0; i < 2000 && !holds(); i++) await Task.Delay(10);
         return holds();
     }
 
@@ -118,8 +118,9 @@ public class FundingProcessManagerTests
         Assert.That(_wire.Requests.Single(r => r.Method == "POST").Headers["X-On-Behalf-Of"], Is.EqualTo(FundingProcessManager.Sender));
         Assert.That(Sent()[0]["dataschema"]!.GetValue<string>(), Does.StartWith("draw-cash"));
 
+        var handled = service.Handled;
         _events.Raise(Drawn());
-        await Task.Delay(50);
+        Assert.That(await Eventually(() => service.Handled > handled), Is.True, "the draw's event handled before the clock moves");
         _clock.Advance(DueQueue.Resend);
         await Task.Delay(50);
         Assert.That(Sent(), Has.Count.EqualTo(1), "drawn: nothing more goes");
@@ -130,8 +131,11 @@ public class FundingProcessManagerTests
     public async Task A_draw_taken_and_not_yet_seen_is_sent_again_with_the_same_id_after_the_resend_window()
     {
         using var service = await AlignedAsync();
+        var handled = service.Handled;
         _events.Raise(Metered());
         Assert.That(await Eventually(() => Sent().Count == 1), Is.True);
+        // Its answer handled before the clock moves: an answer handled after would date the send from the later moment (spec#335).
+        Assert.That(await Eventually(() => service.Handled >= handled + 2), Is.True, "the event and the answer handled");
         _clock.Advance(DueQueue.Resend);
         Assert.That(await Eventually(() => Sent().Count == 2), Is.True);
         Assert.That(Sent()[1]["id"]!.GetValue<string>(), Is.EqualTo(Sent()[0]["id"]!.GetValue<string>()), "a second send draws nothing more");

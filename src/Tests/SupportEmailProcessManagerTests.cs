@@ -39,7 +39,7 @@ public class SupportEmailProcessManagerTests
 
     private static async Task<bool> Eventually(Func<bool> holds)
     {
-        for (var i = 0; i < 400 && !holds(); i++) await Task.Delay(10);
+        for (var i = 0; i < 2000 && !holds(); i++) await Task.Delay(10);
         return holds();
     }
 
@@ -106,8 +106,9 @@ public class SupportEmailProcessManagerTests
         Assert.That(request.Headers["X-On-Behalf-Of"], Is.EqualTo(SupportEmailProcessManager.Sender));
         Assert.That(Sent()[0]["dataschema"]!.GetValue<string>(), Does.StartWith("send-support-reply-email"));
 
+        var handled = service.Handled;
         _events.Raise(new MarketSignal.Event("SupportReplyEmailedV1", "s", Bytes($$"""{"ReplyId":"{{Reply}}"}"""), Bytes("{}")));
-        await Task.Delay(50);
+        Assert.That(await Eventually(() => service.Handled > handled), Is.True, "its settling event handled before the clock moves");
         _clock.Advance(DueQueue.Resend);
         await Task.Delay(50);
         Assert.That(Sent(), Has.Count.EqualTo(1), "settled: nothing more goes");

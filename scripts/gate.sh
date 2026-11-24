@@ -10,6 +10,6 @@ red() { echo "GATE RED: $1"; exit 1; }
 echo "== build"
 dotnet build "$solution" --configuration Release --nologo -v q || red "build failed"
 echo "== test"
-dotnet test "$solution" --configuration Release --no-build --nologo -v q || red "tests failed"
+dotnet test "$solution" --configuration Release --no-build --nologo -v q --logger "console;verbosity=minimal" || red "tests failed"
 
 echo "GATE GREEN"

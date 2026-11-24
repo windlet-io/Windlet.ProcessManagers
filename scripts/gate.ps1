@@ -12,7 +12,7 @@ function Step($name, [scriptblock]$run) {
 }
 
 Step 'build' { dotnet build $solution --configuration Release --nologo -v q }
-Step 'test' { dotnet test $solution --configuration Release --no-build --nologo -v q }
+Step 'test' { dotnet test $solution --configuration Release --no-build --nologo -v q --logger 'console;verbosity=minimal' }
 
 Write-Host 'GATE GREEN' -ForegroundColor Green
 exit 0
