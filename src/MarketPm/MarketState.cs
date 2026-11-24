@@ -45,6 +45,7 @@ public sealed class MarketState
         var heard = _nodes.Values.Where(n => n.HeardAt is not null).ToDictionary(n => n.NodeId, StringComparer.Ordinal);
         var free = _nodes.Values.Where(n => n.FreeSince is not null).ToDictionary(n => n.NodeId, n => n.FreeSince, StringComparer.Ordinal);
         var left = _nodes.Values.Where(n => n.OrderLeftAt is not null).ToDictionary(n => n.NodeId, n => n.OrderLeftAt, StringComparer.Ordinal);
+        var toMail = _nodes.Values.Where(n => n.MailIdleSince is not null).ToDictionary(n => n.NodeId, n => n.MailIdleSince, StringComparer.Ordinal);
         var wasIdle = _nodes.Values.Where(n => n.IdleSince is not null).Select(n => n.NodeId).ToHashSet(StringComparer.Ordinal);
         _orders.Clear();
         _nodes.Clear();
@@ -65,7 +66,7 @@ public sealed class MarketState
             // A stretch held here that the board no longer names ended unseen (lost or closed and back, in a gap): the node counts from this read,
             // never from the since of the stretch that ended, which the market would take for that stretch told again.
             var endedUnseen = wasIdle.Contains(node.NodeId) && node.IdleSince is null;
-            _nodes[node.NodeId] = read with { FreeSince = endedUnseen ? now : free.GetValueOrDefault(node.NodeId) ?? node.IdleSince ?? now, OrderLeftAt = left.GetValueOrDefault(node.NodeId) };
+            _nodes[node.NodeId] = read with { FreeSince = endedUnseen ? now : free.GetValueOrDefault(node.NodeId) ?? node.IdleSince ?? now, OrderLeftAt = left.GetValueOrDefault(node.NodeId), MailIdleSince = toMail.GetValueOrDefault(node.NodeId) };
         }
     }
 
@@ -143,9 +144,11 @@ public sealed class MarketState
                     IdleSince = s.Status is BoardNode.Closed or BoardNode.Retired ? null : moved.IdleSince
                 });
             case MarketChange.NodeIdled i:
-                return _nodes.TryGetValue(i.NodeId, out var idled) && Set(idled with { IdleSince = i.Since });
+                // The market told a stretch: its people are owed one email of it (spec#333), asked once the API takes the command.
+                // Heard on the subscription only: a stretch an alignment shows was told before market-pm watched, and is not mailed again.
+                return _nodes.TryGetValue(i.NodeId, out var idled) && Set(idled with { IdleSince = i.Since, MailIdleSince = i.Since });
             case MarketChange.NodeIdleEnded i:
-                return _nodes.TryGetValue(i.NodeId, out var active) && Set(active with { IdleSince = null });
+                return _nodes.TryGetValue(i.NodeId, out var active) && Set(active with { IdleSince = null, MailIdleSince = null });
             case MarketChange.OwnNodesOnly o:
                 if (_ownNodesOnly == o.On) return false;
                 _ownNodesOnly = o.On;
@@ -174,6 +177,16 @@ public sealed class MarketState
         if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
         _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held, JobNetwork = reading.JobNetwork, JobPort = reading.JobPort, JobLand = reading.JobLand, ImageRoomBytes = reading.ImageRoomBytes, DownloadBytesPerSecond = reading.DownloadBytesPerSecond };
         return true;
+    }
+
+    /// <summary>
+    /// The API took the email command of a node's idle stretch: nothing more is asked for that stretch, so the command is sent once and
+    /// not again when its resend window lapses. A later stretch, or one the node has left, is untouched.
+    /// </summary>
+    public bool IdleMailAsked(string tenantId, string node, DateTime since)
+    {
+        var asked = _nodes.Values.FirstOrDefault(n => n.TenantId == tenantId && n.Name == node && n.MailIdleSince == since);
+        return asked is not null && Set(asked with { MailIdleSince = null });
     }
 
     /// <summary>The board to decide on: every live order, oldest first, and every node.</summary>

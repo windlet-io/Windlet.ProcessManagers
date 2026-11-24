@@ -164,6 +164,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
             case Answered { Taken: true } a:
                 logger.LogInformation("market-pm sent {Schema} for {Tenant} {Subject}: {Why}", a.Command.Schema, a.Command.TenantId, Subject(a.Command), a.Command.Why);
                 _ledger.Sent(a.Command, now);
+                IdleMailAsked(a.Command);
                 break;
             case Answered a:
                 FailedSends++;
@@ -226,12 +227,24 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
             {
                 logger.LogInformation("market-pm (dark) would send {Schema} for {Tenant} {Subject}: {Why}", command.Schema, command.TenantId, Subject(command), command.Why);
                 _ledger.Sent(command, now);
+                IdleMailAsked(command);
                 continue;
             }
             _ledger.Sending(command, now);
             sending.Add(command);
         }
         foreach (var subject in sending.GroupBy(c => $"{c.TenantId}|{Subject(c)}", StringComparer.Ordinal)) _ = SendAsync(subject.ToList(), ct);
+    }
+
+    /// <summary>
+    /// The email of an idle stretch is asked once: taken by the API, or logged while dark, it is not decided again when its resend
+    /// window lapses.
+    /// </summary>
+    private void IdleMailAsked(MarketCommand command)
+    {
+        if (command.Schema == MarketDecisions.IdleEmailSchema && command.Data["Node"]?.GetValue<string>() is { } node
+            && DateTime.TryParse(command.Data["Since"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var since))
+            _state.IdleMailAsked(command.TenantId, node, since.ToUniversalTime());
     }
 
     /// <summary>One order's or node's commands, in the order decided, each answer told to the loop.</summary>

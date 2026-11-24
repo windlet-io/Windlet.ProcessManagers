@@ -38,6 +38,7 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// </summary>
 public static class MarketDecisions
 {
+    public const string IdleEmailSchema = "send-idle-node-email";
     public const string NodeLost = "node-lost";
     public const string NoNodeInTime = "no-node-in-time";
     public const string InputsNotFetched = "inputs-not-fetched";
@@ -149,6 +150,11 @@ public static class MarketDecisions
                      && node.FreeSince is { } freeSince && now - freeSince >= TimeSpan.FromSeconds(board.IdleNoticeSeconds!.Value))
                 commands.Add(NodeCommand("mark-node-idle", "MarkNodeIdle", node, Iso(freeSince), $"nothing placed on it since {Iso(freeSince)}, {board.IdleNoticeSeconds}s or more", ("Since", Iso(freeSince))));
         }
+
+        // The email of an idle stretch the market told (spec#333): asked of the accounts' component once, on the node's account's route,
+        // whatever became of the node since, since the machine sat idle and its people are owed the word. Its id is the node and the stretch.
+        foreach (var node in board.Nodes.Where(n => n.MailIdleSince is not null))
+            commands.Add(NodeCommand(IdleEmailSchema, "SendIdleNodeEmail", node, Iso(node.MailIdleSince!.Value), $"told idle since {Iso(node.MailIdleSince.Value)}", ("Since", Iso(node.MailIdleSince.Value))));
         return commands;
     }
 

@@ -57,6 +57,7 @@ After every input it decides; between inputs it sleeps until the first moment th
 | a stop its node did not confirm within `StopGraceSeconds` | `end-unconfirmed-stop` |
 | a node up (and not lost on this look), holding a key and on the market (the board's `status` open or none), with no order placed on it, no placement in flight to it and none decided on this look, free so for the platform setting `market.idle_node_seconds` or more (spec#333; the board's `settings.market_idle_node_seconds`, off at 0 or when it names none) and not told idle yet (the board's `idle_since`, `NodeIdledV1`) | `mark-node-idle`, with `Since`, since when it was free; once a stretch |
 | a node up and told idle (`idle_since`) with an order placed on it, or one market-pm saw leave it later than the stretch says (it came and went between two reads) | `mark-node-active`; once a stretch. Never from free-since alone, which a start or a gap in the subscription moves with no order |
+| a node whose idle stretch market-pm heard the market tell (`NodeIdledV1` on the subscription; `BoardNode.MailIdleSince`), whatever became of the node since | `send-idle-node-email`, with `Since`, on the node's account's route, to Windlet.Accounting, which emails the account's people; once a stretch, until the API takes it |
 
 Since when a node is free is market-pm's own process state, on no board (`BoardNode.FreeSince`, kept by `MarketState`): the moment the last order
 placed on it ended, was requeued off it or was deleted, or the node came up, or it was opened, whichever is latest. Market-pm does not know how
@@ -65,7 +66,10 @@ store subscription confirmed after a drop, since an order placed and ended meanw
 `market.idle_node_seconds` at most and never tells a node idle for longer than market-pm saw. A stretch told is the board's `idle_since`, set by
 `NodeIdledV1` and cleared by `NodeIdleEndedV1`, and by the node closed, retired or no longer up, which the market ends with no event of its
 own. Each of the two commands goes once a stretch: `mark-node-idle`'s id is the node and the `Since`, `mark-node-active`'s the node and the idle
-stretch it ends, so a second send before its event is folded is the same command, and once folded nothing more is decided.
+stretch it ends, so a second send before its event is folded is the same command, and once folded nothing more is decided. The email of a stretch (`send-idle-node-email`) is asked when market-pm hears
+`NodeIdledV1` on its subscription and until the API takes the command, then never again for that stretch (`MarketState.IdleMailAsked`); a
+stretch an alignment shows already told is not mailed, so a restart mails nobody twice, and one told while market-pm was down, or heard and not
+yet taken when it stopped, is mailed to nobody: that is process state, on no board. `NodeIdleEndedV1` before the API took it drops it.
 
 The decisions are one pure function (`MarketDecisions`), the board and the clock in, the commands out. Each command's id
 is made from what it is for (and the order's attempt past the first), and the market guards each on its own stream, so a second read never makes a second

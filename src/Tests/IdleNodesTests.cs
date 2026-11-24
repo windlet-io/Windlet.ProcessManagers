@@ -128,6 +128,43 @@ public class IdleNodesTests
         Assert.That(Only(state).FreeSince, Is.EqualTo(Free), "and a gap in the subscription leaves a told stretch as it is");
     }
 
+    [Test]
+    public void A_stretch_the_market_told_is_emailed_once_through_the_accounts_component()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node()]), Now);
+        Assert.That(MarketDecisions.Decide(state.Snapshot(Pulse), Now, Trusted, [], Rules), Is.Empty);
+
+        state.Apply(new MarketChange.NodeIdled("n-1", Free), Now);
+        var asked = MarketDecisions.Decide(state.Snapshot(Pulse), Now, Trusted, [], Rules).Single();
+        Assert.That((asked.Schema, asked.Type, asked.TenantId), Is.EqualTo(("send-idle-node-email", "SendIdleNodeEmail", "operator")), "on the node's account's route");
+        Assert.That(asked.Data.ToJsonString(), Is.EqualTo("""{"TenantId":"operator","Node":"lab-n-1","Since":"2026-10-24T07:50:00.0000000Z"}"""));
+        Assert.That(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddSeconds(30), Trusted, [], Rules).Single().Id, Is.EqualTo(asked.Id), "the same command until the API takes it: its id is the node and the stretch");
+
+        state.Apply(new MarketChange.NodeStatus("n-1", "closed", null), Now.AddSeconds(40));
+        Assert.That(Schemas(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddSeconds(41), Trusted, [], Rules)), Does.Contain("send-idle-node-email"), "closed since: the machine sat idle, and its people are still owed the word");
+
+        Assert.That(state.IdleMailAsked("operator", "lab-n-1", Free.AddSeconds(1)), Is.False, "another stretch's answer clears nothing");
+        Assert.That(state.IdleMailAsked("operator", "lab-n-1", Free), Is.True);
+        Assert.That(Schemas(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddMinutes(10), Trusted, [], Rules)), Does.Not.Contain("send-idle-node-email"), "taken by the API: not asked again when its resend window lapses");
+    }
+
+    [Test]
+    public void A_stretch_an_alignment_shows_is_not_emailed_again_and_one_heard_is_kept_across_it()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node() with { IdleSince = Free }]), Now);
+        Assert.That(Only(state).MailIdleSince, Is.Null, "told before market-pm watched: a restart mails nobody a second time");
+
+        state.Apply(new MarketChange.NodeIdleEnded("n-1"), Now.AddSeconds(5));
+        state.Apply(new MarketChange.NodeIdled("n-1", Now.AddSeconds(10)), Now.AddSeconds(10));
+        state.Load(Of([], [Node() with { IdleSince = Now.AddSeconds(10) }]), Now.AddSeconds(15));
+        Assert.That(Only(state).MailIdleSince, Is.EqualTo(Now.AddSeconds(10)), "heard and not yet handed to the API: an alignment keeps it");
+
+        state.Apply(new MarketChange.NodeIdleEnded("n-1"), Now.AddSeconds(20));
+        Assert.That(Only(state).MailIdleSince, Is.Null, "an order placed before the email was asked: the stretch is over, and nothing is owed");
+    }
+
     // ── the clock ──
 
     [Test]
