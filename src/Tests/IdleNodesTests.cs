@@ -129,7 +129,7 @@ public class IdleNodesTests
     }
 
     [Test]
-    public void A_stretch_the_market_told_is_emailed_once_through_the_accounts_component()
+    public void A_stretch_the_market_told_is_asked_of_the_accounts_component_until_it_records_what_came_of_it()
     {
         var state = new MarketState();
         state.Load(Of([], [Node()]), Now);
@@ -144,9 +144,30 @@ public class IdleNodesTests
         state.Apply(new MarketChange.NodeStatus("n-1", "closed", null), Now.AddSeconds(40));
         Assert.That(Schemas(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddSeconds(41), Trusted, [], Rules)), Does.Contain("send-idle-node-email"), "closed since: the machine sat idle, and its people are still owed the word");
 
-        Assert.That(state.IdleMailAsked("operator", "lab-n-1", Free.AddSeconds(1)), Is.False, "another stretch's answer clears nothing");
-        Assert.That(state.IdleMailAsked("operator", "lab-n-1", Free), Is.True);
-        Assert.That(Schemas(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddMinutes(10), Trusted, [], Rules)), Does.Not.Contain("send-idle-node-email"), "taken by the API: not asked again when its resend window lapses");
+        Assert.That(state.IdleMailAsked("operator", "lab-n-1", Free.AddSeconds(1), Now.AddSeconds(42)), Is.False, "another stretch's answer moves nothing");
+        Assert.That(state.IdleMailAsked("operator", "lab-n-1", Free, Now.AddSeconds(42)), Is.True);
+        Assert.That(Schemas(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddMinutes(5), Trusted, [], Rules)), Does.Not.Contain("send-idle-node-email"), "taken by the API: not asked again when its resend window lapses");
+        Assert.That(MarketTimes.NextDue(state.Snapshot(Pulse), Now.AddMinutes(5), Trusted, Rules), Is.EqualTo(Now.AddSeconds(42) + IdleMail.Again), "the clock wakes it to ask again");
+        Assert.That(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddSeconds(42) + IdleMail.Again, Trusted, [], Rules).Single(c => c.Schema == MarketDecisions.IdleEmailSchema).Id, Is.EqualTo(asked.Id),
+            "nothing recorded ten minutes on (the mail provider decided nothing): the same command again");
+
+        Assert.That(state.Apply(new MarketChange.IdleMailSettled("operator", "lab-n-1", Free.AddHours(1)), Now.AddMinutes(11)), Is.False, "another stretch's email");
+        Assert.That(state.Apply(new MarketChange.IdleMailSettled("OPERATOR", "lab-n-1", Free.AddMilliseconds(300)), Now.AddMinutes(11)), Is.True, "sent or refused for good, the stretch to the second");
+        Assert.That(Schemas(MarketDecisions.Decide(state.Snapshot(Pulse), Now.AddHours(1), Trusted, [], Rules)), Does.Not.Contain("send-idle-node-email"), "recorded: nothing more is asked");
+        state.Apply(new MarketChange.NodeIdled("n-1", Free), Now.AddHours(1));
+        Assert.That(Only(state).Mail, Is.Null, "the same stretch heard again owes nothing");
+    }
+
+    [Test]
+    public void An_email_nobody_records_is_asked_for_two_hours_and_no_longer()
+    {
+        var state = new MarketState();
+        state.Load(Of([], [Node()]), Now);
+        state.Apply(new MarketChange.NodeIdled("n-1", Free), Now);
+        state.IdleMailAsked("operator", "lab-n-1", Free, Now + IdleMail.For - TimeSpan.FromMinutes(5));
+
+        Assert.That(MarketTimes.NextDue(state.Snapshot(Pulse), Now.AddHours(1), Trusted, Rules), Is.Null, "the next ask would fall past the two hours: the clock wakes for nothing");
+        Assert.That(Schemas(MarketDecisions.Decide(state.Snapshot(Pulse), Now + IdleMail.For + TimeSpan.FromMinutes(6), Trusted, [], Rules)), Does.Not.Contain("send-idle-node-email"), "an account with nobody to email records nothing, and is not asked for ever");
     }
 
     [Test]
@@ -154,15 +175,35 @@ public class IdleNodesTests
     {
         var state = new MarketState();
         state.Load(Of([], [Node() with { IdleSince = Free }]), Now);
-        Assert.That(Only(state).MailIdleSince, Is.Null, "told before market-pm watched: a restart mails nobody a second time");
+        Assert.That(Only(state).Mail, Is.Null, "told before market-pm watched: a restart mails nobody a second time");
 
         state.Apply(new MarketChange.NodeIdleEnded("n-1"), Now.AddSeconds(5));
-        state.Apply(new MarketChange.NodeIdled("n-1", Now.AddSeconds(10)), Now.AddSeconds(10));
-        state.Load(Of([], [Node() with { IdleSince = Now.AddSeconds(10) }]), Now.AddSeconds(15));
-        Assert.That(Only(state).MailIdleSince, Is.EqualTo(Now.AddSeconds(10)), "heard and not yet handed to the API: an alignment keeps it");
+        var heard = Now.AddSeconds(10);
+        state.Apply(new MarketChange.NodeIdled("n-1", heard), heard);
+        state.IdleMailAsked("operator", "lab-n-1", heard, heard);
+        state.Load(Of([], [Node() with { IdleSince = heard }]), Now.AddSeconds(15));
+        state.Apply(new MarketChange.NodeIdled("n-1", heard), Now.AddSeconds(15));
+        Assert.That(Only(state).Mail, Is.EqualTo(new IdleMail(heard, heard + IdleMail.For, heard + IdleMail.Again)), "an alignment, and the event folded onto it again, keep what is owed and when it is asked next");
 
-        state.Apply(new MarketChange.NodeIdleEnded("n-1"), Now.AddSeconds(20));
-        Assert.That(Only(state).MailIdleSince, Is.Null, "an order placed before the email was asked: the stretch is over, and nothing is owed");
+        state.Apply(new MarketChange.IdleMailSettled("operator", "lab-n-1", heard), Now.AddSeconds(16));
+        state.Load(Of([], [Node() with { IdleSince = heard }]), Now.AddSeconds(30));
+        state.Apply(new MarketChange.NodeIdled("n-1", heard), Now.AddSeconds(30));
+        Assert.That(Only(state).Mail, Is.Null, "recorded, then the alignment's second read folds the stretch's event again: it is not asked a second time");
+
+        state.Apply(new MarketChange.NodeIdleEnded("n-1"), Now.AddSeconds(40));
+        state.Apply(new MarketChange.NodeIdled("n-1", Now.AddSeconds(50)), Now.AddSeconds(50));
+        state.Apply(new MarketChange.NodeIdleEnded("n-1"), Now.AddSeconds(55));
+        Assert.That(Only(state).Mail, Is.Null, "an order placed before the email was recorded: the stretch is over, and nothing is owed");
+    }
+
+    [Test]
+    public void The_accounts_components_record_of_an_email_is_read_off_its_streams()
+    {
+        var meta = System.Text.Encoding.UTF8.GetBytes("""{"$correlationId":"7C1E2D3F-4a5b-4c6d-8e9f-0a1b2c3d4e5f","$applies":"2026-10-24T08:30:00Z"}""");
+        var data = System.Text.Encoding.UTF8.GetBytes("""{"Node":"lab-a","Since":"2026-10-24T07:50:00Z","MemberId":"m-1","EmailedAt":"2026-10-24T08:30:00Z"}""");
+        foreach (var (type, stream) in new[] { ("IdleNodeEmailedV1", "WindletAccounting-Collaborating-7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"), ("IdleNodeEmailRejectedV1", "WindletAccounting-ManagingAccount-7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f") })
+            Assert.That(MarketEvents.Read(type, stream, data, meta), Is.EqualTo(new MarketChange.IdleMailSettled("7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", "lab-a", Free)), type);
+        Assert.That(MarketEvents.Read("IdleNodeEmailedV1", "WindletAccounting-Collaborating-x", System.Text.Encoding.UTF8.GetBytes("""{"Node":"lab-a"}"""), meta), Is.Null, "no stretch named");
     }
 
     // ── the clock ──

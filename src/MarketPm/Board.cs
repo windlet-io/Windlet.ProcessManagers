@@ -5,6 +5,20 @@ using System.Text.Json.Nodes;
 namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
+/// The email owed for an idle stretch (spec#333): the stretch, until when it is worth asking, and when it is asked next (null: now). It is
+/// asked of the accounts' component until that component records what came of it, since a mail provider that decided nothing records nothing.
+/// </summary>
+public sealed record IdleMail(DateTime Since, DateTime Until, DateTime? NextAt = null)
+{
+    /// <summary>How long after the API took the command it is asked again, with nothing recorded meanwhile.</summary>
+    public static readonly TimeSpan Again = TimeSpan.FromMinutes(10);
+    /// <summary>How long after the stretch was heard told its email is still asked for.</summary>
+    public static readonly TimeSpan For = TimeSpan.FromHours(2);
+
+    public bool Due(DateTime now) => now < Until && (NextAt is null || now >= NextAt);
+}
+
+/// <summary>
 /// One offer an order by an offer or a filter accepts (behavioralstate/spec#252, #253): its id, its price per second as the order was
 /// queued, and the device names its cards were matched by then. A card is of the offer when the name it reports is one of them, ignoring
 /// case and the spaces around it.
@@ -64,12 +78,13 @@ public sealed record BoardOrder(
 /// below the contracts the platform serves (spec#134: nothing is placed on either). <c>IdleSince</c> is the idle stretch the market has told and
 /// not ended (spec#333; the board's <c>idle_since</c>, <c>NodeIdledV1</c>'s <c>Since</c>), null when it is not idle. <c>FreeSince</c> is market-pm's own
 /// process state, never on the wire: since when it has had nothing placed on it, as market-pm itself saw (<see cref="MarketState"/>); <c>OrderLeftAt</c>,
-/// its own too, is when it last saw an order leave the node, which a start or a gap in the subscription never moves; and <c>MailIdleSince</c>,
-/// its own as well, is the idle stretch it heard the market tell and whose email it has not yet handed to the API (<c>send-idle-node-email</c>).
+/// its own too, is when it last saw an order leave the node, which a start or a gap in the subscription never moves; and <c>Mail</c>,
+/// its own as well, is the idle stretch it heard the market tell and whose email is not recorded yet (<c>send-idle-node-email</c>), with
+/// <c>MailDoneSince</c> the last stretch whose email is settled, so the same stretch heard again owes nothing.
 /// </summary>
 public sealed record BoardNode(string NodeId, string TenantId, string Name, string State, bool HoldsKey, DateTime? HeardAt, JsonArray Devices, long? HostMemoryBytes = null,
     string? Status = null, long? FreeDiskBytes = null, long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false,
-    long? ImageRoomBytes = null, long? DownloadBytesPerSecond = null, DateTime? IdleSince = null, DateTime? FreeSince = null, DateTime? OrderLeftAt = null, DateTime? MailIdleSince = null)
+    long? ImageRoomBytes = null, long? DownloadBytesPerSecond = null, DateTime? IdleSince = null, DateTime? FreeSince = null, DateTime? OrderLeftAt = null, IdleMail? Mail = null, DateTime? MailDoneSince = null)
 {
     public const string Up = "up";
     public const string Open = "open";

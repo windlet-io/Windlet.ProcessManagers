@@ -370,14 +370,19 @@ public class MarketPmServiceTests
 
         _events.Raise(Event("NodeIdledV1", "WindletMarket-Hosting-n-1", new JsonObject { ["Since"] = since, ["IdledAt"] = since }, Meta("n-1", "operator")));
         await Run(TimeSpan.FromMinutes(5), () => false);
-        Assert.That(_wire.Commands.Select(c => c.Schema), Is.EqualTo(new[] { "mark-node-idle", "send-idle-node-email" }), "its event folded: the stretch's email asked of the accounts' component, once, and nothing more");
+        Assert.That(_wire.Commands.Select(c => c.Schema), Is.EqualTo(new[] { "mark-node-idle", "send-idle-node-email" }), "its event folded: the stretch's email asked of the accounts' component, and not again in five minutes");
+        await Run(TimeSpan.FromMinutes(6), () => false);
+        Assert.That(_wire.Commands.Select(c => c.Schema), Is.EqualTo(new[] { "mark-node-idle", "send-idle-node-email", "send-idle-node-email" }), "nothing recorded ten minutes on: asked again, on the clock");
+        _events.Raise(Event("IdleNodeEmailedV1", "WindletAccounting-ManagingAccount-operator", new JsonObject { ["Node"] = "lab-a", ["Since"] = since, ["MemberId"] = "operator", ["EmailedAt"] = since }, Meta("operator")));
+        await Run(TimeSpan.FromMinutes(30), () => false);
+        Assert.That(_wire.Commands.Count, Is.EqualTo(3), "recorded by the accounts' component: nothing more for the stretch");
         Assert.That(JsonNode.Parse(_wire.Requests.Last(r => r.Method == "POST").Body!)!["data"]!.ToJsonString(), Is.EqualTo($$"""{"TenantId":"operator","Node":"lab-a","Since":"{{since}}"}"""));
 
         _events.Raise(Queuing());
-        Assert.That(await Eventually(() => _wire.Commands.Count == 3), Is.True);
-        _events.Raise(Event("JobPlacedV1", "WindletMarket-Ordering-o-1", new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0" }, Meta("o-1")));
         Assert.That(await Eventually(() => _wire.Commands.Count == 4), Is.True);
-        Assert.That(_wire.Commands.Select(c => c.Schema), Is.EqualTo(new[] { "mark-node-idle", "send-idle-node-email", "place-job", "mark-node-active" }));
+        _events.Raise(Event("JobPlacedV1", "WindletMarket-Ordering-o-1", new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0" }, Meta("o-1")));
+        Assert.That(await Eventually(() => _wire.Commands.Count == 5), Is.True);
+        Assert.That(_wire.Commands.Select(c => c.Schema), Is.EqualTo(new[] { "mark-node-idle", "send-idle-node-email", "send-idle-node-email", "place-job", "mark-node-active" }));
         Assert.That(JsonNode.Parse(_wire.Requests.Last(r => r.Method == "POST").Body!)!["data"]!.ToJsonString(), Is.EqualTo("""{"TenantId":"operator","Node":"lab-a"}"""));
         _events.Raise(Event("NodeIdleEndedV1", "WindletMarket-Hosting-n-1", new JsonObject { ["EndedAt"] = since }, Meta("n-1", "operator")));
         await Run(TimeSpan.FromMinutes(5), () => false);

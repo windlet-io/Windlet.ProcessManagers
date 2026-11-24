@@ -164,7 +164,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
             case Answered { Taken: true } a:
                 logger.LogInformation("market-pm sent {Schema} for {Tenant} {Subject}: {Why}", a.Command.Schema, a.Command.TenantId, Subject(a.Command), a.Command.Why);
                 _ledger.Sent(a.Command, now);
-                IdleMailAsked(a.Command);
+                IdleMailAsked(a.Command, now);
                 break;
             case Answered a:
                 FailedSends++;
@@ -227,7 +227,7 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
             {
                 logger.LogInformation("market-pm (dark) would send {Schema} for {Tenant} {Subject}: {Why}", command.Schema, command.TenantId, Subject(command), command.Why);
                 _ledger.Sent(command, now);
-                IdleMailAsked(command);
+                IdleMailAsked(command, now);
                 continue;
             }
             _ledger.Sending(command, now);
@@ -237,14 +237,14 @@ public sealed class MarketPmService(PlatformApiClient api, IMarketEvents events,
     }
 
     /// <summary>
-    /// The email of an idle stretch is asked once: taken by the API, or logged while dark, it is not decided again when its resend
-    /// window lapses.
+    /// The email of an idle stretch taken by the API, or logged while dark, is not decided again when its resend window lapses, only
+    /// after <see cref="IdleMail.Again"/> and while nothing is recorded of it.
     /// </summary>
-    private void IdleMailAsked(MarketCommand command)
+    private void IdleMailAsked(MarketCommand command, DateTime now)
     {
         if (command.Schema == MarketDecisions.IdleEmailSchema && command.Data["Node"]?.GetValue<string>() is { } node
             && DateTime.TryParse(command.Data["Since"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var since))
-            _state.IdleMailAsked(command.TenantId, node, since.ToUniversalTime());
+            _state.IdleMailAsked(command.TenantId, node, since.ToUniversalTime(), now);
     }
 
     /// <summary>One order's or node's commands, in the order decided, each answer told to the loop.</summary>

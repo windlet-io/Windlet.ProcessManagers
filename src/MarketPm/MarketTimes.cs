@@ -45,6 +45,9 @@ public static class MarketTimes
             foreach (var node in board.Nodes.Where(n => n.IsUp && n.HoldsKey && n.OnMarket && n.IdleSince is null && !busy.Contains(n.NodeId)))
                 if (node.FreeSince is { } free) Due(free + TimeSpan.FromSeconds(board.IdleNoticeSeconds!.Value));
         }
+        // An idle stretch's email taken by the API and not recorded yet is asked again then.
+        foreach (var node in board.Nodes)
+            if (node.Mail is { NextAt: { } again } mail && again < mail.Until) Due(again);
         foreach (var output in board.Outputs ?? [])
             Due(output.EndedAt + TimeSpan.FromSeconds(board.OutputSeconds ?? MarketDecisions.DefaultOutputSeconds) + Past);
         return next;

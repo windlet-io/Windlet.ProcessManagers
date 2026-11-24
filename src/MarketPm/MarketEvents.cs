@@ -30,6 +30,8 @@ public abstract record MarketChange
     public sealed record NodeIdled(string NodeId, DateTime Since) : MarketChange;
     /// <summary>The market told a node's idle stretch ended: an order was placed on it.</summary>
     public sealed record NodeIdleEnded(string NodeId) : MarketChange;
+    /// <summary>The accounts' component recorded what came of an idle stretch's email, sent or refused for good: nothing more is asked for it.</summary>
+    public sealed record IdleMailSettled(string TenantId, string Node, DateTime Since) : MarketChange;
     /// <summary>The platform's market.idle_node_seconds set (spec#333): how long a node is free before it is told idle; 0, never.</summary>
     public sealed record IdleNotice(int Seconds) : MarketChange;
 }
@@ -43,6 +45,8 @@ public static class MarketEvents
 {
     /// <summary>The Market's streams, the filter on the server.</summary>
     public const string StreamPrefix = "WindletMarket-";
+    /// <summary>Where Windlet.Accounting records what came of an idle stretch's email: a workspace's people, or a person's own account.</summary>
+    public static readonly string[] IdleMailStreams = ["WindletAccounting-Collaborating-", "WindletAccounting-ManagingAccount-"];
 
     /// <summary>The platform's settings stream, Windlet.Accounting's ConfiguringPlatform under the platform's id: a setting market-pm
     /// places by, set there, is folded from the event itself, as a set, never by reading the board again (spec#290).</summary>
@@ -128,7 +132,10 @@ public static class MarketEvents
         ["NodeClosedV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "closed", null),
         ["NodeRetiredV1"] = (id, _, _, _) => new MarketChange.NodeStatus(id, "retired", false),
         ["NodeIdledV1"] = (id, _, d, applies) => new MarketChange.NodeIdled(id, At(d, "Since", At(d, "IdledAt", applies))),
-        ["NodeIdleEndedV1"] = (id, _, _, _) => new MarketChange.NodeIdleEnded(id)
+        ["NodeIdleEndedV1"] = (id, _, _, _) => new MarketChange.NodeIdleEnded(id),
+        // Windlet.Accounting's, on an account's or a workspace's stream, whose key is the account: the one thing market-pm reads of them.
+        ["IdleNodeEmailedV1"] = MailSettled,
+        ["IdleNodeEmailRejectedV1"] = MailSettled
     };
 
     /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth, an order by an offer or a filter (spec#252), carries the floors of what it asked for as the others do; the tenth and eleventh the node floors of its size (spec#287).</summary>
@@ -140,6 +147,9 @@ public static class MarketEvents
 
     private static MarketChange? Placed(string id, string? tenant, JsonElement d, DateTime applies) =>
         Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;
+
+    private static MarketChange? MailSettled(string account, string? tenant, JsonElement d, DateTime applies) =>
+        Text(d, "Node") is { } node && Date(d, "Since") is { } since ? new MarketChange.IdleMailSettled(account.ToLowerInvariant(), node, since) : null;
 
     /// <summary>What an event changes, or null for one market-pm ignores or cannot read.</summary>
     public static MarketChange? Read(string eventType, string stream, ReadOnlySpan<byte> data, ReadOnlySpan<byte> metadata)

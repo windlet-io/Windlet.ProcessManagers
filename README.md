@@ -57,7 +57,7 @@ After every input it decides; between inputs it sleeps until the first moment th
 | a stop its node did not confirm within `StopGraceSeconds` | `end-unconfirmed-stop` |
 | a node up (and not lost on this look), holding a key and on the market (the board's `status` open or none), with no order placed on it, no placement in flight to it and none decided on this look, free so for the platform setting `market.idle_node_seconds` or more (spec#333; the board's `settings.market_idle_node_seconds`, off at 0 or when it names none) and not told idle yet (the board's `idle_since`, `NodeIdledV1`) | `mark-node-idle`, with `Since`, since when it was free; once a stretch |
 | a node up and told idle (`idle_since`) with an order placed on it, or one market-pm saw leave it later than the stretch says (it came and went between two reads) | `mark-node-active`; once a stretch. Never from free-since alone, which a start or a gap in the subscription moves with no order |
-| a node whose idle stretch market-pm heard the market tell (`NodeIdledV1` on the subscription; `BoardNode.MailIdleSince`), whatever became of the node since | `send-idle-node-email`, with `Since`, on the node's account's route, to Windlet.Accounting, which emails the account's people; once a stretch, until the API takes it |
+| a node whose idle stretch market-pm heard the market tell (`NodeIdledV1` on the subscription; `BoardNode.Mail`), whatever became of the node since, until Windlet.Accounting records what came of its email (`IdleNodeEmailedV1`, `IdleNodeEmailRejectedV1`) | `send-idle-node-email`, with `Since`, on the node's account's route, to Windlet.Accounting, which emails the account's people; again ten minutes after the API took it while nothing is recorded, for two hours |
 
 Since when a node is free is market-pm's own process state, on no board (`BoardNode.FreeSince`, kept by `MarketState`): the moment the last order
 placed on it ended, was requeued off it or was deleted, or the node came up, or it was opened, whichever is latest. Market-pm does not know how
@@ -67,9 +67,14 @@ store subscription confirmed after a drop, since an order placed and ended meanw
 `NodeIdledV1` and cleared by `NodeIdleEndedV1`, and by the node closed, retired or no longer up, which the market ends with no event of its
 own. Each of the two commands goes once a stretch: `mark-node-idle`'s id is the node and the `Since`, `mark-node-active`'s the node and the idle
 stretch it ends, so a second send before its event is folded is the same command, and once folded nothing more is decided. The email of a stretch (`send-idle-node-email`) is asked when market-pm hears
-`NodeIdledV1` on its subscription and until the API takes the command, then never again for that stretch (`MarketState.IdleMailAsked`); a
-stretch an alignment shows already told is not mailed, so a restart mails nobody twice, and one told while market-pm was down, or heard and not
-yet taken when it stopped, is mailed to nobody: that is process state, on no board. `NodeIdleEndedV1` before the API took it drops it.
+`NodeIdledV1` on its subscription, and it stays owed until Windlet.Accounting records what came of it: market-pm reads `IdleNodeEmailedV1` and
+`IdleNodeEmailRejectedV1` off the accounts' and the workspaces' streams (`MarketEvents.IdleMailStreams`), the only events of theirs it folds,
+and the first for a stretch settles it. A mail provider that decided nothing records nothing, so a command the API took is sent again
+`IdleMail.Again` later (ten minutes), with the same id, and Windlet.Accounting emails nobody twice for a stretch; after `IdleMail.For` (two
+hours from when the stretch was heard) it is asked no more, which is where an account with nobody to email ends. `NodeIdleEndedV1` drops what
+is owed, and the same stretch heard again (an alignment folds it twice) owes nothing new. A stretch an alignment shows already told is not
+mailed, so a restart mails nobody twice, and one told while market-pm was down, or still owed when it stopped, is mailed to nobody: what is
+owed is process state, on no board.
 
 The decisions are one pure function (`MarketDecisions`), the board and the clock in, the commands out. Each command's id
 is made from what it is for (and the order's attempt past the first), and the market guards each on its own stream, so a second read never makes a second

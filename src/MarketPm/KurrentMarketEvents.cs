@@ -28,7 +28,7 @@ public sealed class KurrentMarketEvents(KurrentDBClient store, MarketPmSettings 
 
     public async IAsyncEnumerable<MarketSignal> SubscribeAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        var filter = new SubscriptionFilterOptions(StreamFilter.Prefix(MarketEvents.StreamPrefix, MarketEvents.SettingsStream(settings.PlatformTenantId)));
+        var filter = new SubscriptionFilterOptions(StreamFilter.Prefix([MarketEvents.StreamPrefix, MarketEvents.SettingsStream(settings.PlatformTenantId), .. MarketEvents.IdleMailStreams]));
         await using var subscription = store.SubscribeToAll(FromAll.End, filterOptions: filter, cancellationToken: ct);
         await foreach (var message in subscription.Messages.WithCancellation(ct))
         {
