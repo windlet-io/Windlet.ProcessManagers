@@ -113,11 +113,13 @@ public class FundingProcessManagerTests
     public async Task A_run_metered_is_drawn_naming_the_process_manager_and_its_draw_ends_it()
     {
         using var service = await AlignedAsync();
+        var before = service.Handled;
         _events.Raise(Metered());
         Assert.That(await Eventually(() => Sent().Count == 1), Is.True);
         Assert.That(_wire.Requests.Single(r => r.Method == "POST").Headers["X-On-Behalf-Of"], Is.EqualTo(FundingProcessManager.Sender));
         Assert.That(Sent()[0]["dataschema"]!.GetValue<string>(), Does.StartWith("draw-cash"));
 
+        Assert.That(await Eventually(() => service.Handled >= before + 2), Is.True, "the event and the answer to its send handled (spec#335)");
         var handled = service.Handled;
         _events.Raise(Drawn());
         Assert.That(await Eventually(() => service.Handled > handled), Is.True, "the draw's event handled before the clock moves");

@@ -100,12 +100,14 @@ public class SupportEmailProcessManagerTests
     public async Task An_answer_posted_is_sent_naming_the_process_manager_and_what_settles_it_ends_it()
     {
         using var service = await AlignedAsync();
+        var before = service.Handled;
         _events.Raise(Posted());
         Assert.That(await Eventually(() => Sent().Count == 1), Is.True);
         var request = _wire.Requests.Single(r => r.Method == "POST");
         Assert.That(request.Headers["X-On-Behalf-Of"], Is.EqualTo(SupportEmailProcessManager.Sender));
         Assert.That(Sent()[0]["dataschema"]!.GetValue<string>(), Does.StartWith("send-support-reply-email"));
 
+        Assert.That(await Eventually(() => service.Handled >= before + 2), Is.True, "the event and the answer to its send handled (spec#335)");
         var handled = service.Handled;
         _events.Raise(new MarketSignal.Event("SupportReplyEmailedV1", "s", Bytes($$"""{"ReplyId":"{{Reply}}"}"""), Bytes("{}")));
         Assert.That(await Eventually(() => service.Handled > handled), Is.True, "its settling event handled before the clock moves");
