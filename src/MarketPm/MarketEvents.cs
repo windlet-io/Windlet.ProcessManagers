@@ -47,7 +47,7 @@ public static class MarketEvents
     public static readonly string[] IdleMailStreams = ["WindletAccounting-Collaborating-", "WindletAccounting-ManagingAccount-"];
 
     /// <summary>The platform's settings stream, Windlet.Accounting's ConfiguringPlatform under the platform's id: a setting market-pm
-    /// places by, set there, is folded from the event itself, as a set, never by reading the board again (spec#290).</summary>
+    /// decides by (market.idle_node_seconds, spec#333), set there, is folded from the event itself, as a set, never by reading the board again.</summary>
     public static string SettingsStream(string platformTenantId) => $"WindletAccounting-ConfiguringPlatform-{platformTenantId}";
 
     public const string IdleNoticeSetting = "market.idle_node_seconds";
