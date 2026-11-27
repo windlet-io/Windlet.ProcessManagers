@@ -24,8 +24,6 @@ public abstract record MarketChange
     public sealed record NodeStatus(string NodeId, string Status, bool? Holds) : MarketChange;
     /// <summary>A stream deleted (an account cleaned up): its order or node is gone.</summary>
     public sealed record Deleted(string? Order, string? NodeId) : MarketChange;
-    /// <summary>The platform's market.own_nodes_only set (spec#290): while on, a node takes only orders of its own account.</summary>
-    public sealed record OwnNodesOnly(bool On) : MarketChange;
     /// <summary>The market told a node idle (spec#333): its stretch, since when.</summary>
     public sealed record NodeIdled(string NodeId, DateTime Since) : MarketChange;
     /// <summary>The market told a node's idle stretch ended: an order was placed on it.</summary>
@@ -52,12 +50,10 @@ public static class MarketEvents
     /// places by, set there, is folded from the event itself, as a set, never by reading the board again (spec#290).</summary>
     public static string SettingsStream(string platformTenantId) => $"WindletAccounting-ConfiguringPlatform-{platformTenantId}";
 
-    public const string OwnNodesOnlySetting = "market.own_nodes_only";
     public const string IdleNoticeSetting = "market.idle_node_seconds";
 
     /// <summary>
-    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.own_nodes_only, on at "1", and
-    /// market.idle_node_seconds, a string of digits (spec#333; one that is not is nothing, and what held holds); null for any other.
+    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.idle_node_seconds, a string of digits (spec#333; one that is not is nothing, and what held holds); null for any other.
     /// </summary>
     private static MarketChange? Setting(ReadOnlySpan<byte> data)
     {
@@ -67,7 +63,6 @@ public static class MarketEvents
             if (body.RootElement.ValueKind != JsonValueKind.Object) return null;
             return Text(body.RootElement, "Name") switch
             {
-                OwnNodesOnlySetting => new MarketChange.OwnNodesOnly(Text(body.RootElement, "Value") == "1"),
                 IdleNoticeSetting => int.TryParse(Text(body.RootElement, "Value"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
                     ? new MarketChange.IdleNotice(seconds)
                     : null,
@@ -138,12 +133,11 @@ public static class MarketEvents
         ["IdleNodeEmailRejectedV1"] = MailSettled
     };
 
-    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth, an order by an offer or a filter (spec#252), carries the floors of what it asked for as the others do; the tenth and eleventh the node floors of its size (spec#287).</summary>
+    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth and eleventh, an order by what it accepts (spec#252, an own card since spec#291), carry the floors of what it asked for as the others do. The node floors of the tenth and eleventh (spec#287) place nothing since spec#373.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
         Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port"), Land: d.TryGetProperty("Land", out var land) && land.ValueKind == JsonValueKind.True,
-        Accepted: d.TryGetProperty("Accepted", out var accepted) ? BoardOffer.Of(JsonNode.Parse(accepted.GetRawText())) : null,
-        ImageRoomFloorBytes: Long(d, "ImageRoomFloorBytes"), DownloadFloorBytesPerSecond: Long(d, "DownloadFloorBytesPerSecond")));
+        Accepted: d.TryGetProperty("Accepted", out var accepted) ? BoardOffer.Of(JsonNode.Parse(accepted.GetRawText())) : null));
 
     private static MarketChange? Placed(string id, string? tenant, JsonElement d, DateTime applies) =>
         Text(d, "NodeId") is { } node && Text(d, "Device") is { } device ? new MarketChange.OrderPlaced(id, node, device, At(d, "PlacedAt", applies), Long(d, "DiskBytes")) : null;
@@ -240,13 +234,12 @@ public abstract record ReadingSignal
 
     /// <summary>
     /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share, its free disk and the most
-    /// an order's image may take on it, the room for images on its engine's disk and the speed its link measured (each null when it said none), and
+    /// an order's image may take on it (each null when it said none), and
     /// whether it is draining to upgrade itself and whether the edge holds it for a build below the contracts the platform serves
     /// (spec#134; each false when it said none).
     /// </summary>
     public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? FreeDiskBytes = null,
-        long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false,
-        long? ImageRoomBytes = null, long? DownloadBytesPerSecond = null) : ReadingSignal;
+        long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false) : ReadingSignal;
 
     /// <summary>The edge is up and takes readings.</summary>
     public sealed record Pulse(DateTime At) : ReadingSignal;
@@ -275,9 +268,7 @@ public abstract record ReadingSignal
                         o["held"] is JsonValue holds && holds.TryGetValue<bool>(out var held) && held,
                         o["jobNetwork"] is JsonValue offers && offers.TryGetValue<bool>(out var jobNetwork) && jobNetwork,
                         o["jobPort"] is JsonValue ports && ports.TryGetValue<bool>(out var jobPort) && jobPort,
-                        o["jobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand,
-                        o["imageRoomBytes"] is JsonValue imageRoom && imageRoom.TryGetValue<long>(out var room) ? room : null,
-                        o["downloadBytesPerSecond"] is JsonValue download && download.TryGetValue<long>(out var rate) ? rate : null)
+                        o["jobLand"] is JsonValue lands && lands.TryGetValue<bool>(out var jobLand) && jobLand)
                     : null;
             return null;
         }

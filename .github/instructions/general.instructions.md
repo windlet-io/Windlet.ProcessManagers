@@ -26,14 +26,8 @@ repository's own that it holds every change to, and what its reviewer reads with
 - Placement skips a node draining to upgrade itself (its readings' `draining`, the board's `draining`; spec#134): nothing new is placed on it, and the orders it runs are left to end.
 - Placement skips a node the edge holds (its readings' `held`, the board's `held`; spec#134): Windlet.Api decides the hold from the node's contract, market-pm reads the bool and never the contract. A node whose readings name no host memory gives no order with a host floor.
 - Placement holds an order's image to a node's image bound: an order whose image was sized from the platform's registry (`JobQueuedV4`'s `ImageBytes`, the board's `image_bytes`) goes only to a node whose readings' `imageBoundBytes` is that size or more (`Fit.HoldsImage`, the same rule as Windlet.Api's `Placement.HoldsImage`); a node that says none, or an image not sized, is not checked.
-- While the platform setting `market.own_nodes_only` holds (behavioralstate/spec#290, the private fleet; the board's
-  `settings.market_own_nodes_only`), placement gives an order only to a node whose `tenant_id` is the order's, the same rule as
-  Windlet.Api's `Placement.Own`. The setting comes with the board, and a `PlatformSettingSetV1` for it on the platform's settings
-  stream (`MarketEvents.SettingsStream`) is folded from its own `Value` as a set (`MarketChange.OwnNodesOnly`), never by reading the
-  board again: the index may not have projected it yet. An order taken by its account's own card (spec#291: it accepts the offer
-  `own`, `BoardOffer.Own`, at no price) is held to the same rule whatever the setting says, so a stranger's card of the same name never
-  runs it for nothing.
-- Placement holds an order with node floors (behavioralstate/spec#287; `JobQueuedV10`/`V11`'s `ImageRoomFloorBytes` and `DownloadFloorBytesPerSecond`, the board's `image_room_floor_bytes` and `download_floor_bytes_per_second`) to a node that meets them: the lower of its readings' `imageBoundBytes` and `imageRoomBytes` (the board's `image_bound_bytes` and `image_room_bytes`) is the image room floor or more, met while an order is placed on the node, whose image is what fills its room (`Fit.HasImageRoom`), and its readings' `downloadBytesPerSecond` (the board's `download_bytes_per_second`) is the link floor or more (`Fit.HasLink`); a node that said none meets none, and an order with no floor is not checked. The same rule as Windlet.Api's `Placement.HasImageRoom` and `Placement.HasLink`.
+- Placement gives an order only to a node whose `tenant_id` is the order's (behavioralstate/spec#291, the private fleet: a team's
+  orders run on its own cards), the same rule as Windlet.Api's `Placement.Own`, so a stranger's card of the same name never runs it.
 - Placement holds an order that asked for a network to a node that offers one: an order with `Network` (`JobQueuedV6`, the board's `network`) goes only to a node whose readings say `jobNetwork` (the board's `job_network`), and a node that said nothing offers nothing; an order no node can take ends failed `no-node-in-time` at its wait, at no charge. The same rule as Windlet.Api's `Placement.GivesNetwork`. So is one that asked for a port (`Port`, `JobQueuedV7`, the board's `port`), to a node whose readings say `jobPort` (the board's `job_port`), as `Placement.GivesPort`, and one that asked to land its results (`Land`, `JobQueuedV8`, the board's `land`), to a node whose readings say `jobLand` (the board's `job_land`), as `Placement.GivesLand`.
 - Every command's id is made from what it is for, and the component guards it on its own stream, so a second send never
   makes a second placement or stop. A send never holds the loop: commands go to the API in the background, one order's or
@@ -44,11 +38,11 @@ repository's own that it holds every change to, and what its reviewer reads with
 - A decision on silence counts only while what reports the silence is current: market-pm loses no node for its silence
   unless the edge's pulse has been fresh, its readings queue live and its state aligned for the whole silence bound. A
   node up that holds no key (revoked or retired) is lost at once, whatever the telemetry: nothing can authenticate as it.
-- An order is placed on the smallest free device that meets its floors, whatever the node, ties in the board's order; it
+- An order is placed on the smallest free device of its own account's nodes that meets its floors, ties in the board's order; it
   spills onto a bigger device only when every smaller one that fits is taken. A device meets a memory floor 3% short of it
   (`Fit.MemoryTolerancePercent`, the same as Windlet.Api's `Placement`, which answers get-menu): what the driver keeps never
-  takes a card off its size. A node sells every size its devices and host memory meet; an order by an offer or a filter
-  takes only a device whose reported name one of its accepted offers lists (spec#253).
+  takes a card off its size. An order takes only a device whose reported name one of its accepted offers lists (spec#291, its
+  own card); one that accepts none (by size, taken before spec#373) takes no device.
 - Decisions live in pure classes, the clock passed in (`MarketDecisions`, `MarketState`, `MarketTimes`, `TelemetryWatch`,
   `DispatchLedger`); the loop only moves bytes between the API, the subscriptions and them.
 - Its own host: a generic host with no web server, on the runtime image, one resident `BackgroundService` per process

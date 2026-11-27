@@ -68,7 +68,7 @@ public class PlatformApiClientTests
         Assert.That(await _api.SendAsync(place, CancellationToken.None), Is.True);
 
         var request = _wire.Requests.Single();
-        Assert.That((request.Method, request.Url), Is.EqualTo(("POST", "https://api.windlet.test/api/best/tenants/buyer/commands")));
+        Assert.That((request.Method, request.Url), Is.EqualTo(("POST", "https://api.windlet.test/api/best/tenants/operator/commands")));
         Assert.That((request.Headers["X-Api-Key"], request.Headers["X-On-Behalf-Of"]), Is.EqualTo(("pm-key", "system:market-pm")));
         var envelope = JsonNode.Parse(request.Body!)!;
         Assert.Multiple(() =>

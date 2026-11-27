@@ -16,14 +16,14 @@ public class MarketEventsTests
     private const string Hosting = "WindletMarket-Hosting-n-1";
 
     [Test]
-    public void The_platforms_own_nodes_only_set_is_folded_from_its_value_and_every_other_setting_is_nothing()
+    public void The_platforms_idle_node_seconds_set_is_folded_from_its_value_and_every_other_setting_is_nothing()
     {
         var stream = MarketEvents.SettingsStream("platform-001");
         MarketChange? Set(string name, string value) =>
             MarketEvents.Read("PlatformSettingSetV1", stream, Encoding.UTF8.GetBytes($$"""{"Name":"{{name}}","Value":"{{value}}","SetAt":"2026-10-24T08:00:00Z"}"""), Encoding.UTF8.GetBytes("{}"));
         Assert.That(stream, Is.EqualTo("WindletAccounting-ConfiguringPlatform-platform-001"), "Evento's stream: its category, its aggregate, the platform's id");
-        Assert.That(Set("market.own_nodes_only", "1"), Is.EqualTo(new MarketChange.OwnNodesOnly(true)), "spec#290");
-        Assert.That(Set("market.own_nodes_only", "0"), Is.EqualTo(new MarketChange.OwnNodesOnly(false)));
+        Assert.That(Set("market.idle_node_seconds", "900"), Is.EqualTo(new MarketChange.IdleNotice(900)), "spec#333");
+        Assert.That(Set("market.own_nodes_only", "1"), Is.Null, "every order runs on its own account's nodes, whatever it says (spec#373)");
         Assert.That(Set("storage.input_seconds", "1800"), Is.Null, "a setting market-pm does not place by");
         Assert.That(MarketEvents.Read("PlatformSettingSetV1", stream, Encoding.UTF8.GetBytes("not json"), []), Is.Null);
     }
@@ -63,22 +63,6 @@ public class MarketEventsTests
         }, Meta("o-1", "BUYER"));
         var queued = ((MarketChange.OrderQueued)change!).Order;
         Assert.That((queued.MemoryBytes, queued.ComputeVersion, queued.HostMemoryBytes, queued.DiskBytes, queued.Land), Is.EqualTo((24 * Gb, "12", (long?)24 * Gb, (long?)50 * Gb, false)));
-    }
-
-    [Test]
-    public void A_job_queued_on_its_tenth_or_eleventh_version_is_the_order_with_its_node_floors()
-    {
-        var data = new JsonObject
-        {
-            ["TenantId"] = "Buyer", ["Size"] = "large", ["Image"] = "x/y:1", ["MemoryBytes"] = 32 * Gb, ["ComputeApi"] = "cuda", ["ComputeVersion"] = "12.8",
-            ["HostMemoryBytes"] = 28 * Gb, ["DiskBytes"] = 100 * Gb, ["ImageRoomFloorBytes"] = 50 * Gb, ["DownloadFloorBytesPerSecond"] = 15_000_000,
-            ["PricePerSecond"] = 0.00019, ["Currency"] = "EUR", ["QueuedAt"] = "2026-10-24T07:59:50Z"
-        };
-        foreach (var version in new[] { "JobQueuedV10", "JobQueuedV11" })
-        {
-            var queued = ((MarketChange.OrderQueued)Read(version, Order, data, Meta("o-1", "BUYER"))!).Order;
-            Assert.That((queued.DiskBytes, queued.ImageRoomFloorBytes, queued.DownloadFloorBytesPerSecond), Is.EqualTo(((long?)100 * Gb, (long?)50 * Gb, (long?)15_000_000)), version);
-        }
     }
 
     [Test]
@@ -185,9 +169,6 @@ public class MarketEventsTests
         Assert.That(((ReadingSignal.Reading)giving).ImageBoundBytes, Is.Null, "a node that said none");
         var offering = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"jobNetwork":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That((((ReadingSignal.Reading)offering!).JobNetwork, ((ReadingSignal.Reading)giving).JobNetwork), Is.EqualTo((true, false)), "offers a network; a node that said none does not");
-        var floors = (ReadingSignal.Reading)ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"imageRoomBytes":5368709120,"downloadBytesPerSecond":2400000,"receivedAt":"2026-10-24T08:00:00Z"}"""u8)!;
-        Assert.That((floors.ImageRoomBytes, floors.DownloadBytesPerSecond), Is.EqualTo(((long?)5368709120, (long?)2400000)), "the room on its engine's disk and its link");
-        Assert.That((((ReadingSignal.Reading)giving).ImageRoomBytes, ((ReadingSignal.Reading)giving).DownloadBytesPerSecond), Is.EqualTo(((long?)null, (long?)null)));
         var lands = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"jobLand":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);
         Assert.That(((ReadingSignal.Reading)lands!).JobLand, Is.True);
         var ports = ReadingSignal.Read("NodeReadings", """{"nodeId":"n-1","devices":[],"jobPort":true,"receivedAt":"2026-10-24T08:00:00Z"}"""u8);

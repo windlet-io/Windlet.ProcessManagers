@@ -29,7 +29,6 @@ public sealed class MarketState
     private readonly Dictionary<string, DateTime> _gone = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BoardOutput> _outputs = new(StringComparer.Ordinal);
     private int? _inputSeconds, _outputSeconds;
-    private bool _ownNodesOnly;
     private int? _idleNoticeSeconds;
 
     public int Orders => _orders.Count;
@@ -53,13 +52,12 @@ public sealed class MarketState
         foreach (var output in (board.Outputs ?? []).Where(o => !_gone.ContainsKey(OutputKey(o.Order)))) _outputs[output.Order] = output;
         _inputSeconds = board.InputSeconds;
         _outputSeconds = board.OutputSeconds;
-        _ownNodesOnly = board.OwnNodesOnly;
         _idleNoticeSeconds = board.IdleNoticeSeconds;
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
         {
             var read = heard.TryGetValue(node.NodeId, out var was) && (node.HeardAt is null || was.HeardAt > node.HeardAt)
-                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining, Held = was.Held, JobNetwork = was.JobNetwork, JobPort = was.JobPort, JobLand = was.JobLand, ImageRoomBytes = was.ImageRoomBytes, DownloadBytesPerSecond = was.DownloadBytesPerSecond }
+                ? node with { HeardAt = was.HeardAt, Devices = was.Devices, HostMemoryBytes = was.HostMemoryBytes, FreeDiskBytes = was.FreeDiskBytes, ImageBoundBytes = was.ImageBoundBytes, Draining = was.Draining, Held = was.Held, JobNetwork = was.JobNetwork, JobPort = was.JobPort, JobLand = was.JobLand }
                 : node;
             // The idle stretch told is the board's; free-since is on no board: what market-pm saw, else this read, when it started watching.
             // A node the board says idle has been free since then at least: counting it from this read would read as an order since.
@@ -156,10 +154,6 @@ public sealed class MarketState
             case MarketChange.IdleMailSettled m:
                 var settled = _nodes.Values.FirstOrDefault(n => n.Mail is { } mail && SameStretch(mail.Since, m.Since) && n.Name == m.Node && string.Equals(n.TenantId, m.TenantId, StringComparison.OrdinalIgnoreCase));
                 return settled is not null && Set(settled with { Mail = null, MailDoneSince = settled.Mail!.Since });
-            case MarketChange.OwnNodesOnly o:
-                if (_ownNodesOnly == o.On) return false;
-                _ownNodesOnly = o.On;
-                return true;
             case MarketChange.IdleNotice i:
                 if (_idleNoticeSeconds == i.Seconds) return false;
                 _idleNoticeSeconds = i.Seconds;
@@ -182,7 +176,7 @@ public sealed class MarketState
     {
         if (!_nodes.TryGetValue(reading.NodeId, out var node)) return false;
         if (node.HeardAt is { } heard && heard >= reading.ReceivedAt) return false;
-        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held, JobNetwork = reading.JobNetwork, JobPort = reading.JobPort, JobLand = reading.JobLand, ImageRoomBytes = reading.ImageRoomBytes, DownloadBytesPerSecond = reading.DownloadBytesPerSecond };
+        _nodes[reading.NodeId] = node with { HeardAt = reading.ReceivedAt, Devices = (JsonArray)reading.Devices.DeepClone(), HostMemoryBytes = reading.HostMemoryBytes, FreeDiskBytes = reading.FreeDiskBytes, ImageBoundBytes = reading.ImageBoundBytes, Draining = reading.Draining, Held = reading.Held, JobNetwork = reading.JobNetwork, JobPort = reading.JobPort, JobLand = reading.JobLand };
         return true;
     }
 
@@ -202,7 +196,7 @@ public sealed class MarketState
     /// <summary>The board to decide on: every live order, oldest first, and every node.</summary>
     public Board Snapshot(TelemetryPulse pulse) =>
         new(_orders.Values.OrderBy(o => o.QueuedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _nodes.Values.ToList(), pulse,
-            _outputs.Values.OrderBy(o => o.EndedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _inputSeconds, _outputSeconds, _ownNodesOnly, _idleNoticeSeconds);
+            _outputs.Values.OrderBy(o => o.EndedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _inputSeconds, _outputSeconds, _idleNoticeSeconds);
 
     private static string OutputKey(string order) => $"output|{order}";
 

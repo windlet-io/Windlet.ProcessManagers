@@ -277,10 +277,10 @@ public class MarketPmServiceTests
         using var service = await StartAsync();
         _events.Raise(new MarketSignal.Live());
         Assert.That(await Eventually(() => _wire.Reads == 1), Is.True);
-        _events.Raise(Event("JobQueuedV1", "WindletMarket-Ordering-o-1", new JsonObject
+        _events.Raise(Event("JobQueuedV9", "WindletMarket-Ordering-o-1", new JsonObject
         {
-            ["TenantId"] = "buyer", ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda", ["DeadlineSeconds"] = 5_000_000, ["QueuedAt"] = "2026-10-24T07:59:50Z"
-        }, Meta("o-1")));
+            ["TenantId"] = "operator", ["Asked"] = "own", ["Accepted"] = new JsonArray(new JsonObject { ["Offer"] = "own", ["PricePerSecond"] = 0, ["Model"] = "a device", ["DeviceNames"] = new JsonArray("a device") }), ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda", ["DeadlineSeconds"] = 5_000_000, ["QueuedAt"] = "2026-10-24T07:59:50Z"
+        }, Meta("o-1", "operator")));
         await Run(TimeSpan.FromSeconds(30), () => false);
         Assert.That(service.ExecuteTask!.IsFaulted, Is.False);
 
@@ -380,7 +380,7 @@ public class MarketPmServiceTests
 
         _events.Raise(Queuing());
         Assert.That(await Eventually(() => _wire.Commands.Count == 4), Is.True);
-        _events.Raise(Event("JobPlacedV1", "WindletMarket-Ordering-o-1", new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0" }, Meta("o-1")));
+        _events.Raise(Event("JobPlacedV1", "WindletMarket-Ordering-o-1", new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0" }, Meta("o-1", "operator")));
         Assert.That(await Eventually(() => _wire.Commands.Count == 5), Is.True);
         Assert.That(_wire.Commands.Select(c => c.Schema), Is.EqualTo(new[] { "mark-node-idle", "send-idle-node-email", "send-idle-node-email", "place-job", "mark-node-active" }));
         Assert.That(JsonNode.Parse(_wire.Requests.Last(r => r.Method == "POST").Body!)!["data"]!.ToJsonString(), Is.EqualTo("""{"TenantId":"operator","Node":"lab-a"}"""));
@@ -398,10 +398,10 @@ public class MarketPmServiceTests
         return service;
     }
 
-    private static MarketSignal.Event Queuing() => Event("JobQueuedV1", "WindletMarket-Ordering-o-1", new JsonObject
+    private static MarketSignal.Event Queuing() => Event("JobQueuedV9", "WindletMarket-Ordering-o-1", new JsonObject
     {
-        ["TenantId"] = "buyer", ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda", ["QueuedAt"] = "2026-10-24T07:59:50Z"
-    }, Meta("o-1"));
+        ["TenantId"] = "operator", ["Asked"] = "own", ["Accepted"] = new JsonArray(new JsonObject { ["Offer"] = "own", ["PricePerSecond"] = 0, ["Model"] = "a device", ["DeviceNames"] = new JsonArray("a device") }), ["MemoryBytes"] = 8 * Gb, ["ComputeApi"] = "cuda", ["QueuedAt"] = "2026-10-24T07:59:50Z"
+    }, Meta("o-1", "operator"));
 
     private void PulseEvery10s(TimeSpan t)
     {

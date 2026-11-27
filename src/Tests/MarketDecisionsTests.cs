@@ -29,30 +29,6 @@ public class MarketDecisionsTests
     }
 
     [Test]
-    public void While_own_nodes_only_holds_an_order_goes_only_to_a_node_of_its_own_account()
-    {
-        var order = Queued();
-        var strangers = Node("n-1");
-        var own = Node("n-2") with { TenantId = order.TenantId };
-        Assert.That(Decide(Of([order], [strangers]) with { OwnNodesOnly = true }), Is.Empty, "another account's free node never takes it (spec#290)");
-        var place = Decide(Of([order], [strangers, own]) with { OwnNodesOnly = true }).Single();
-        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
-        Assert.That(Decide(Of([order], [strangers])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-1"), "with the setting off, the market places it on any node");
-    }
-
-    [Test]
-    public void An_order_by_its_accounts_own_card_goes_only_to_a_node_of_its_own_account_whatever_the_setting()
-    {
-        var order = Queued() with { Accepted = [new BoardOffer(BoardOffer.Own, 0m, ["NVIDIA H100 80GB HBM3"])] };
-        var strangers = Node("n-1", devices: Device(memory: 80 * Gb, name: "NVIDIA H100 80GB HBM3"));
-        var ownOther = Node("n-2", devices: Device(name: "NVIDIA L40S")) with { TenantId = order.TenantId };
-        Assert.That(Decide(Of([order], [strangers, ownOther])), Is.Empty, "another account's H100 never takes it with the setting off, and its own L40S is not the card it named (spec#291)");
-        var own = Node("n-3", devices: Device(memory: 80 * Gb, name: "NVIDIA H100 80GB HBM3")) with { TenantId = order.TenantId };
-        var place = Decide(Of([order], [strangers, ownOther, own])).Single();
-        Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>(), place.Data["Offer"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-3", BoardOffer.Own)));
-    }
-
-    [Test]
     public void A_node_heard_and_holding_a_key_comes_up()
     {
         var up = Decide(Of(nodes: [Node(state: "registered")])).Single();
@@ -128,8 +104,8 @@ public class MarketDecisionsTests
     public void A_queued_order_is_placed_on_a_free_device_that_meets_its_floors()
     {
         var place = Decide(Of([Queued(version: "12.0")], [Node(devices: [Device("gpu-0", busy: true), Device("gpu-1", memory: 4 * Gb), Device("gpu-2", version: "11.8"), Device("gpu-3", api: "rocm"), Device("gpu-4")])])).Single();
-        Assert.That((place.Schema, place.Type, place.TenantId), Is.EqualTo(("place-job", "PlaceJob", "buyer")));
-        Assert.That(place.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"buyer","NodeId":"n-1","Node":"lab-n-1","NodeTenantId":"operator","Device":"gpu-4"}"""));
+        Assert.That((place.Schema, place.Type, place.TenantId), Is.EqualTo(("place-job", "PlaceJob", "operator")));
+        Assert.That(place.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"operator","NodeId":"n-1","Node":"lab-n-1","NodeTenantId":"operator","Device":"gpu-4","Offer":"own"}"""));
     }
 
     [Test]
@@ -246,7 +222,7 @@ public class MarketDecisionsTests
     {
         foreach (var status in new[] { "onboarding", "onboarded", "closed", "retired" })
             Assert.That(Decide(Of([Queued()], [FleetNode(status)])), Is.Empty, status);
-        var place = Decide(Of([Queued()], [FleetNode("closed", "n-1"), FleetNode("open", "n-2")])).Single();
+        var place = Decide(Of([Queued() with { TenantId = "fleet-001" }], [FleetNode("closed", "n-1"), FleetNode("open", "n-2")])).Single();
         Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>(), place.Data["NodeTenantId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2", "fleet-001")));
         Assert.That(Decide(Of([Queued()], [Node() with { Status = "closed" }])), Is.Empty, "a node registered on an account and closed by the administrator");
     }
@@ -256,7 +232,7 @@ public class MarketDecisionsTests
     {
         Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-899))])), Is.Empty);
         var failed = Decide(Of([Queued(queued: Now.AddSeconds(-900))])).Single();
-        Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"buyer","Why":"no-node-in-time"}"""));
+        Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"operator","Why":"no-node-in-time"}"""));
         Assert.That(Schemas(Decide(Of([Queued(queued: Now.AddSeconds(-60), deadline: 60)]))), Is.EqualTo(new[] { "fail-job" }), "its DeadlineSeconds is its wait");
     }
 
@@ -365,26 +341,6 @@ public class MarketDecisionsTests
         Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
         Assert.That(Decide(Of([image], [small, Node("n-3")])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-3"), "no bound said: any image");
         Assert.That(Schemas(Decide(Of([Queued()], [small with { ImageBoundBytes = 1 }]))), Is.EqualTo(new[] { "place-job" }), "an image elsewhere is not sized");
-    }
-
-    [Test]
-    public void An_order_with_node_floors_goes_only_to_a_node_that_meets_them_and_a_running_order_holds_the_image_room_it_fills()
-    {
-        var floored = Queued() with { ImageRoomFloorBytes = 50 * Gb, DownloadFloorBytesPerSecond = 15_000_000 };
-        var meets = Node("n-2") with { ImageBoundBytes = 80 * Gb, ImageRoomBytes = 60 * Gb, DownloadBytesPerSecond = 20_000_000 };
-        Assert.Multiple(() =>
-        {
-            Assert.That(Decide(Of([floored], [meets with { NodeId = "n-1", ImageRoomBytes = 5 * Gb }])), Is.Empty, "its engine's disk has 5 GB of room");
-            Assert.That(Decide(Of([floored], [meets with { NodeId = "n-1", ImageBoundBytes = 25 * Gb }])), Is.Empty, "its image bound is the lower");
-            Assert.That(Decide(Of([floored], [meets with { NodeId = "n-1", DownloadBytesPerSecond = 2_400_000 }])), Is.Empty, "its link is slower");
-            Assert.That(Decide(Of([floored], [Node("n-1")])), Is.Empty, "a node that said nothing meets no floor");
-            Assert.That(Decide(Of([floored], [Node("n-1"), meets])).Single().Data["NodeId"]!.GetValue<string>(), Is.EqualTo("n-2"));
-            Assert.That(Schemas(Decide(Of([Queued()], [Node("n-1")]))), Is.EqualTo(new[] { "place-job" }), "an order with no floor is not checked");
-
-            var full = Node("n-1", devices: [Device("gpu-0"), Device("gpu-1")]) with { ImageBoundBytes = 80 * Gb, ImageRoomBytes = 5 * Gb, DownloadBytesPerSecond = 20_000_000 };
-            var second = Decide(Of([Placed(), floored with { Order = "o-2" }], [full])).Single(c => c.Schema == "place-job");
-            Assert.That(second.Data["Device"]!.GetValue<string>(), Is.EqualTo("gpu-1"), "the room o-1's image fills holds while it runs");
-        });
     }
 
     [Test]

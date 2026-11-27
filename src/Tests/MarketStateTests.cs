@@ -147,15 +147,13 @@ public class MarketStateTests
         var state = new MarketState();
         state.Load(Of([], []), Now);
         state.Apply(new MarketChange.NodeRegistered("n-1", "op", "lab-a"), Now);
-        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now, 32 * Gb, FreeDiskBytes: 100 * Gb, ImageBoundBytes: 25 * Gb, ImageRoomBytes: 60 * Gb, DownloadBytesPerSecond: 20_000_000)), Is.True);
+        Assert.That(state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now, 32 * Gb, FreeDiskBytes: 100 * Gb, ImageBoundBytes: 25 * Gb)), Is.True);
         var node = state.Snapshot(Pulse).Nodes.Single();
         Assert.That((node.FreeDiskBytes, node.ImageBoundBytes), Is.EqualTo(((long?)(100 * Gb), (long?)(25 * Gb))), "its free disk and image bound");
-        Assert.That((node.ImageRoomBytes, node.DownloadBytesPerSecond), Is.EqualTo(((long?)(60 * Gb), (long?)20_000_000)), "its image room and link");
 
         state.Load(Of([], [Node(heard: Now.AddMinutes(-10))]), Now.AddSeconds(5));
         node = state.Snapshot(Pulse).Nodes.Single();
         Assert.That((node.FreeDiskBytes, node.ImageBoundBytes), Is.EqualTo(((long?)(100 * Gb), (long?)(25 * Gb))), "a board behind the readings does not take them back");
-        Assert.That(node.ImageRoomBytes, Is.EqualTo((long?)(60 * Gb)), "nor its image room");
 
         state.Apply(new ReadingSignal.Reading("n-1", new JsonArray(Device("gpu-0")), Now.AddSeconds(10), 32 * Gb));
         node = state.Snapshot(Pulse).Nodes.Single();
@@ -189,7 +187,7 @@ public class MarketStateTests
         Assert.That(state.Apply(new MarketChange.OrderEnded("o-1", true), Now.AddMinutes(1)), Is.True);
 
         var pending = state.Snapshot(Pulse).Outputs!.Single();
-        Assert.That((pending.Order, pending.TenantId, pending.EndedAt, pending.NodeId, pending.DiskBytes), Is.EqualTo(("o-1", "buyer", Now.AddMinutes(1), (string?)"n-1", (long?)100 * Gb)));
+        Assert.That((pending.Order, pending.TenantId, pending.EndedAt, pending.NodeId, pending.DiskBytes), Is.EqualTo(("o-1", "operator", Now.AddMinutes(1), (string?)"n-1", (long?)100 * Gb)));
 
         Assert.That(state.Apply(new MarketChange.OutputSettled("o-1"), Now.AddMinutes(2)), Is.True);
         Assert.That(state.Apply(new MarketChange.OutputSettled("o-1"), Now.AddMinutes(2)), Is.False);
@@ -227,8 +225,6 @@ public class MarketStateTests
         json["nodes"]![0]!["draining"] = true;
         json["nodes"]![0]!["image_room_bytes"] = 5 * Gb;
         json["nodes"]![0]!["download_bytes_per_second"] = 2_400_000;
-        json["orders"]![0]!["image_room_floor_bytes"] = 50 * Gb;
-        json["orders"]![0]!["download_floor_bytes_per_second"] = 15_000_000;
         json["nodes"]![0]!["held"] = true;
         json["orders"]![0]!["image_bytes"] = 9 * Gb;
         json["nodes"]![0]!["job_network"] = true;
@@ -243,27 +239,9 @@ public class MarketStateTests
         Assert.That((board.Orders[0].Port, board.Nodes[0].JobPort), Is.EqualTo(((int?)8080, true)));
         Assert.That((board.Orders[0].Land, board.Nodes[0].JobLand), Is.EqualTo((true, true)));
         Assert.That(board.Nodes[0].Held, Is.True, "the board's hold, as the edge reads it");
-        Assert.That((board.Orders[0].ImageRoomFloorBytes, board.Orders[0].DownloadFloorBytesPerSecond, board.Nodes[0].ImageRoomBytes, board.Nodes[0].DownloadBytesPerSecond),
-            Is.EqualTo(((long?)50 * Gb, (long?)15_000_000, (long?)5 * Gb, (long?)2_400_000)), "the node floors, an order's and a node's own");
         Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
         Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));
-        Assert.That(board.OwnNodesOnly, Is.False, "a board that does not say places as the marketplace does");
-        json["settings"]!["market_own_nodes_only"] = true;
-        Assert.That(Board.Parse(json.ToJsonString(), out _)!.OwnNodesOnly, Is.True, "the platform's market.own_nodes_only (spec#290)");
-    }
-
-    [Test]
-    public void Own_nodes_only_set_is_folded_as_a_set_and_a_board_read_before_it_was_projected_is_overruled_by_the_fold_replayed_after()
-    {
-        var state = new MarketState();
-        Assert.That(state.Apply(new MarketChange.OwnNodesOnly(true), Now), Is.True);
-        Assert.That(state.Snapshot(new TelemetryPulse(Now, true)).OwnNodesOnly, Is.True, "placement follows the event at once, with no read");
-        Assert.That(state.Apply(new MarketChange.OwnNodesOnly(true), Now), Is.False, "the same value again changes nothing");
-        state.Load(Of(), Now);
-        Assert.That(state.Snapshot(new TelemetryPulse(Now, true)).OwnNodesOnly, Is.False, "a board read before the index had it says off");
-        state.Apply(new MarketChange.OwnNodesOnly(true), Now);
-        Assert.That(state.Snapshot(new TelemetryPulse(Now, true)).OwnNodesOnly, Is.True, "folded again after the read, as every event since live is");
     }
 
     [Test]
