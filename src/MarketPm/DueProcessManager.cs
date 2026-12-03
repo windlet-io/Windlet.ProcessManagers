@@ -115,8 +115,9 @@ public abstract class DueProcessManager(IDueEvents events, PlatformApiClient api
                 break;
             case FromStore { Signal: MarketSignal.Event e }:
                 if (Read(e) is not { } change) break;
-                if (change is DueChange.Changed)
+                if (change is DueChange.Changed changed)
                 {
+                    _mail.Unsettle(changed.Id);
                     // Read again a little later, as an alignment is, with what arrives meanwhile folded onto it; one pending read covers every change before it.
                     if (!_aligned || _alignAgainAt is not null) break;
                     _mail.ReadingAgain();

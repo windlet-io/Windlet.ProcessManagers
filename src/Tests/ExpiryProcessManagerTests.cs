@@ -79,6 +79,7 @@ public class ExpiryProcessManagerTests
             Assert.That(ExpiryEvents.Read(deleted.Type, deleted.Data, deleted.Metadata), Is.EqualTo(new DueChange.Settled(StoredToExpire.IdOf(Account, "data/a.csv"))));
             foreach (var type in new[] { "OutputForgottenV1", "OutputExpiredV1" })
                 Assert.That(ExpiryEvents.Read(type, OnOrder(type).Data, OnOrder(type).Metadata), Is.EqualTo(new DueChange.Settled(Order)));
+            Assert.That(ExpiryEvents.Read("ObjectStoredV1", Bytes("{\"Key\":\"data/a.csv\",\"Bytes\":10}"), Deleted("k").Metadata), Is.EqualTo(new DueChange.Changed(StoredToExpire.IdOf(Account, "data/a.csv"))), "a key stored again is made anew");
             foreach (var type in new[] { "ObjectStoredV1", "ObjectKeepSetV1", "OutputKeepSetV1", "OutputsStoredV1", "OutputsStoredV2" })
                 Assert.That(ExpiryEvents.Read(type, Bytes("{}"), Bytes("{}")), Is.EqualTo(new DueChange.Changed()), type);
             foreach (var type in new[] { "TenantSettingSetV1", "PlatformSettingSetV1" })
@@ -117,6 +118,14 @@ public class ExpiryProcessManagerTests
         queue.ReadingAgain();
         queue.Load([item], last: true);
         Assert.That(queue.Waiting, Is.Zero, "a read model behind the deletion does not bring it back");
+
+        queue.Reading();
+        queue.Load([item], last: false);
+        queue.Apply(ExpiryEvents.Read(deleted.Type, deleted.Data, deleted.Metadata)!);
+        queue.Unsettle(StoredToExpire.IdOf(Account, "data/a.csv"));
+        queue.ReadingAgain();
+        queue.Load([item with { ExpiresAt = due.AddDays(1) }], last: true);
+        Assert.That(queue.Waiting, Is.EqualTo(1), "a key stored again after its deletion waits again");
     }
 
     [Test]

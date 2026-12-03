@@ -49,10 +49,16 @@ public static class ExpiryEvents
     /// <summary>What an event changes, or null for any other event or one that does not name what it changes.</summary>
     public static DueChange? Read(string eventType, ReadOnlyMemory<byte> data, ReadOnlyMemory<byte> metadata)
     {
-        if (Moving.Contains(eventType)) return new DueChange.Changed();
-        if (!Settings.Contains(eventType) && !Forgetting.Contains(eventType) && eventType != "ObjectDeletedV1") return null;
+        if (Moving.Contains(eventType) && eventType != "ObjectStoredV1") return new DueChange.Changed();
+        if (eventType != "ObjectStoredV1" && !Settings.Contains(eventType) && !Forgetting.Contains(eventType) && eventType != "ObjectDeletedV1") return null;
         try
         {
+            if (eventType == "ObjectStoredV1")
+            {
+                using var stored = JsonDocument.Parse(data);
+                using var by = JsonDocument.Parse(metadata);
+                return new DueChange.Changed(Text(by.RootElement, "$correlationId") is { } account && Text(stored.RootElement, "Key") is { } storedKey ? StoredToExpire.IdOf(account, storedKey) : null);
+            }
             if (Settings.Contains(eventType))
             {
                 using var setting = JsonDocument.Parse(data);

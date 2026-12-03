@@ -17,8 +17,9 @@ public abstract record DueChange
     /// <summary>It waits for nothing any more: what came of its command is recorded, or what it was for ended.</summary>
     public sealed record Settled(string Id) : DueChange;
     public sealed record OwnerClosed(string Owner) : DueChange;
-    /// <summary>What waits may have changed in a way only the API's read says (a value another level decides): read it again.</summary>
-    public sealed record Changed : DueChange;
+    /// <summary>What waits may have changed in a way only the API's read says (a value another level decides): read it again. Id, when it
+    /// names one, is made anew, so a settling of it folded before is not folded onto that read.</summary>
+    public sealed record Changed(string? Id = null) : DueChange;
 }
 
 /// <summary>
@@ -49,6 +50,12 @@ public sealed class DueQueue(int perDay, TimeSpan retry, string what)
     {
         _sinceRead.Clear();
         _reading = true;
+    }
+
+    /// <summary>One made anew after it settled: the settling folded before is no longer folded onto a read.</summary>
+    public void Unsettle(string? id)
+    {
+        if (id is not null) _sinceRead.RemoveAll(c => c is DueChange.Settled s && string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>A read again is coming: what is folded from now on is folded onto it, and so is what a read under way already waits to fold.</summary>
