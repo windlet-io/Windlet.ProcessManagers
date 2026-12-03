@@ -1,12 +1,13 @@
 namespace Windlet.ProcessManagers.MarketPm;
 
-/// <summary>One command that may be due: what it is for, whose route it goes on, when it is no longer worth sending (null: never), and the command.</summary>
+/// <summary>One command that may be due: what it is for, whose route it goes on, when it is no longer worth sending (null: never), the command, and when it becomes due (null: now).</summary>
 public interface IDue
 {
     string Id { get; }
     string Owner { get; }
     DateTime? ExpiresAt { get; }
     MarketCommand Command { get; }
+    DateTime? DueAt => null;
 }
 
 /// <summary>What an event changes for what waits.</summary>
@@ -16,6 +17,8 @@ public abstract record DueChange
     /// <summary>It waits for nothing any more: what came of its command is recorded, or what it was for ended.</summary>
     public sealed record Settled(string Id) : DueChange;
     public sealed record OwnerClosed(string Owner) : DueChange;
+    /// <summary>What waits may have changed in a way only the API's read says (a value another level decides): read it again.</summary>
+    public sealed record Changed : DueChange;
 }
 
 /// <summary>
@@ -81,6 +84,7 @@ public sealed class DueQueue(int perDay, TimeSpan retry, string what)
         var due = new List<MarketCommand>();
         foreach (var email in _waiting.Values)
         {
+            if (now < email.DueAt) continue;
             var command = email.Command;
             if (_ledger.SentRecently(command)) continue;
             if (!_today.Contains(email.Id) && _today.Count >= perDay)
@@ -106,11 +110,12 @@ public sealed class DueQueue(int perDay, TimeSpan retry, string what)
         else _ledger.Failed(command, now);
     }
 
-    /// <summary>The first moment the clock alone could change <see cref="Due"/>: a command held lapses, an email expires, the next day comes for those held by the ceiling.</summary>
+    /// <summary>The first moment the clock alone could change <see cref="Due"/>: a command held lapses, an email expires, one becomes due, the next day comes for those held by the ceiling.</summary>
     public DateTime? NextDue(DateTime now)
     {
         var moments = new List<DateTime?> { _ledger.NextExpiry(), _held ? now.Date.AddDays(1) : null };
         moments.AddRange(_waiting.Values.Select(e => e.ExpiresAt));
+        moments.AddRange(_waiting.Values.Select(e => e.DueAt).Where(d => d > now));
         return moments.Where(m => m is not null).Min();
     }
 
@@ -123,6 +128,8 @@ public sealed class DueQueue(int perDay, TimeSpan retry, string what)
                 break;
             case DueChange.Settled settled:
                 _waiting.Remove(settled.Id);
+                break;
+            case DueChange.Changed:
                 break;
             case DueChange.OwnerClosed closed:
                 foreach (var gone in _waiting.Values.Where(e => string.Equals(e.Owner, closed.Owner, StringComparison.OrdinalIgnoreCase)).Select(e => e.Id).ToList())

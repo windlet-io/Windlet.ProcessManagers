@@ -114,7 +114,16 @@ public abstract class DueProcessManager(IDueEvents events, PlatformApiClient api
                 (_alignAt, _alignAgainAt) = (Now + TimeSpan.FromSeconds(settings.AlignSettleSeconds), null);
                 break;
             case FromStore { Signal: MarketSignal.Event e }:
-                if (Read(e) is { } change) _mail.Apply(change);
+                if (Read(e) is not { } change) break;
+                if (change is DueChange.Changed)
+                {
+                    // Read again a little later, as an alignment is, with what arrives meanwhile folded onto it; one pending read covers every change before it.
+                    if (!_aligned || _alignAgainAt is not null) break;
+                    _mail.Reading();
+                    _alignAgainAt = Now + TimeSpan.FromSeconds(settings.AlignAgainSeconds);
+                    break;
+                }
+                _mail.Apply(change);
                 break;
             case StoreDropped:
                 (_aligned, _alignAt, _alignAgainAt) = (false, null, null);

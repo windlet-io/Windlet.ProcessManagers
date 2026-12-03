@@ -56,6 +56,10 @@ public sealed class MarketPmSettings
     public bool FundingDrawsEnabled { get; set; } = false;
     /// <summary>The most different runs drawn for in a day: a flood of draws waits for the next day, told once.</summary>
     public int FundingDrawsPerDay { get; set; } = 10_000;
+    /// <summary>Off: expiry-pm reads and sends nothing, and nothing stored expires. On once the platform deletes what is kept past its storage.keep_days (spec#390).</summary>
+    public bool ExpiryEnabled { get; set; } = false;
+    /// <summary>The most different items expired in a day: a flood waits for the next day, told once.</summary>
+    public int ExpiriesPerDay { get; set; } = 10_000;
 
     public MarketRules Rules => new(
         TimeSpan.FromSeconds(NodeSilenceSeconds), TimeSpan.FromSeconds(StopGraceSeconds), TimeSpan.FromSeconds(QueueWaitSeconds),
@@ -82,6 +86,7 @@ public sealed class MarketPmSettings
         if (InvitationEmailsEnabled && InvitationEmailsPerDay < 1) problems.Add("ProcessManager:InvitationEmailsPerDay must be at least 1");
         if (InvitationEmailsEnabled && SupportEmailsPerDay < 1) problems.Add("ProcessManager:SupportEmailsPerDay must be at least 1");
         if (FundingDrawsEnabled && FundingDrawsPerDay < 1) problems.Add("ProcessManager:FundingDrawsPerDay must be at least 1");
+        if (ExpiryEnabled && ExpiriesPerDay < 1) problems.Add("ProcessManager:ExpiriesPerDay must be at least 1");
         return problems;
     }
 }

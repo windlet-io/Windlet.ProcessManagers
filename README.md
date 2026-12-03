@@ -110,6 +110,18 @@ a week has passed since it was posted. Its only output is `send-support-reply-em
 with an id made from the answer; at most `SupportEmailsPerDay` different answers go out a day. It goes on and off with invitation-pm, on
 `InvitationEmailsEnabled`, since what that says is whether the platform has its sending domain.
 
+## expiry-pm (`src/MarketPm/ExpiryProcessManager.cs`, in market-pm's host)
+
+What is stored is deleted once it was kept as long as its own value, its account's or the platform's `storage.keep_days` says (spec#390),
+through the same loop. It aligns on `list-expiring-storage` on the platform's tenant, the first to expire first, and sleeps until the first
+is due (`IDue.DueAt`), never on an interval. Its only output is `expire-storage` (`Key` or `Order`, naming itself, `X-On-Behalf-Of:
+system:expiry-pm`), its id the item and the moment it expires; the edge reads the expiry again and refuses one not due (`NOT_DUE`).
+An item waits until its deletion is recorded: `ObjectDeletedV1` on `WindletAccounting-ManagingAccount-*`, `OutputForgottenV1` or
+`OutputExpiredV1` on `WindletMarket-Ordering-*`. What may move an expiry, an object or an output stored or its value set, or
+`storage.keep_days` set for an account or the platform (`WindletAccounting-ConfiguringPlatform-*`), has the list read again
+`AlignAgainSeconds` later, one read for every change before it, with what arrives meanwhile folded onto it. At most `ExpiriesPerDay`
+different items expire a day. It reads and sends nothing until `ExpiryEnabled`.
+
 ## Settings
 
 The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey` and so on): `BaasApiUrl`, `BaasApiKey`
@@ -117,7 +129,7 @@ The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey`
 `ReadingsExchange` (`windlet-readings`), `AlignSettleSeconds` (2: what happened just before the confirmation reaches the
 board, the read model, a moment late), `AlignAgainSeconds` (15), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30),
 `QueueWaitSeconds` (900), `PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `CallSeconds` (25), `DispatchEnabled` (off: it
-decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200), `SupportEmailsPerDay` (200). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
+decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200), `SupportEmailsPerDay` (200), `FundingDrawsEnabled` (off), `FundingDrawsPerDay` (10000), `ExpiryEnabled` (off), `ExpiriesPerDay` (10000). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
 `BUS_LINK` every Windlet component is given, from the environment (the testbed's local ones in
 `appsettings.Development.json`, as every Windlet component has them). It refuses to start without the API, its
 credential, the event store and the broker. One replica runs it.

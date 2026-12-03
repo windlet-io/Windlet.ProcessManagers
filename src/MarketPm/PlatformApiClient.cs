@@ -117,6 +117,38 @@ public sealed class PlatformApiClient(IHttpClientFactory httpClientFactory, Mark
         }
     }
 
+    /// <summary>What is stored and expires, across every account, the first to expire first; null when the read fails, never an empty list.</summary>
+    public async Task<IReadOnlyList<StoredToExpire>?> ListExpiringStorageAsync(CancellationToken ct)
+    {
+        var url = $"{settings.BaasApiUrl.TrimEnd('/')}/api/best/tenants/{Uri.EscapeDataString(settings.PlatformTenantId)}/queries/list-expiring-storage?limit={DueQueue.Page}";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("X-Api-Key", settings.BaasApiKey);
+            using var response = await httpClientFactory.CreateClient(ClientName).SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogError("list-expiring-storage: HTTP {Status}", (int)response.StatusCode);
+                return null;
+            }
+            var items = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))?["items"]?.AsArray();
+            if (items is null)
+            {
+                logger.LogError("list-expiring-storage: the answer names no items");
+                return null;
+            }
+            return items.Select(i => (Account: i?["account"]?.GetValue<string>(), Key: i?["key"]?.GetValue<string>(), Order: i?["order"]?.GetValue<string>(),
+                    At: i?["expires_at"]?.GetValue<DateTime>().ToUniversalTime()))
+                .Where(i => !string.IsNullOrWhiteSpace(i.Account) && string.IsNullOrWhiteSpace(i.Key) != string.IsNullOrWhiteSpace(i.Order) && i.At is not null)
+                .Select(i => new StoredToExpire(i.Account!, string.IsNullOrWhiteSpace(i.Key) ? null : i.Key, string.IsNullOrWhiteSpace(i.Order) ? null : i.Order, i.At!.Value)).ToList();
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError("list-expiring-storage: {Reason}", e.GetBaseException().Message);
+            return null;
+        }
+    }
+
     /// <summary>The invitations still waiting whose email was neither sent nor refused; null when the read fails, never an empty list.</summary>
     public async Task<IReadOnlyList<InvitationToEmail>?> ListUnsentInvitationsAsync(CancellationToken ct)
     {
