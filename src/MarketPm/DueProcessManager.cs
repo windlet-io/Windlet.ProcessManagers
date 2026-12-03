@@ -119,7 +119,7 @@ public abstract class DueProcessManager(IDueEvents events, PlatformApiClient api
                 {
                     // Read again a little later, as an alignment is, with what arrives meanwhile folded onto it; one pending read covers every change before it.
                     if (!_aligned || _alignAgainAt is not null) break;
-                    _mail.Reading();
+                    _mail.ReadingAgain();
                     _alignAgainAt = Now + TimeSpan.FromSeconds(settings.AlignAgainSeconds);
                     break;
                 }

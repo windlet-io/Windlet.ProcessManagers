@@ -76,7 +76,7 @@ public class ExpiryProcessManagerTests
         Assert.Multiple(() =>
         {
             var deleted = Deleted("data/a.csv");
-            Assert.That(ExpiryEvents.Read(deleted.Type, deleted.Data, deleted.Metadata), Is.EqualTo(new DueChange.Settled($"{Account}/data/a.csv")));
+            Assert.That(ExpiryEvents.Read(deleted.Type, deleted.Data, deleted.Metadata), Is.EqualTo(new DueChange.Settled(StoredToExpire.IdOf(Account, "data/a.csv"))));
             foreach (var type in new[] { "OutputForgottenV1", "OutputExpiredV1" })
                 Assert.That(ExpiryEvents.Read(type, OnOrder(type).Data, OnOrder(type).Metadata), Is.EqualTo(new DueChange.Settled(Order)));
             foreach (var type in new[] { "ObjectStoredV1", "ObjectKeepSetV1", "OutputKeepSetV1", "OutputsStoredV1", "OutputsStoredV2" })
@@ -90,6 +90,33 @@ public class ExpiryProcessManagerTests
             Assert.That(ExpiryEvents.Read("ObjectDeletedV1", Deleted("k").Data, Bytes("{}")), Is.Null, "no account named");
             Assert.That(ExpiryEvents.Read("JobFinishedV1", Bytes("{}"), Bytes("{}")), Is.Null);
         });
+    }
+
+    [Test]
+    public void Two_keys_that_differ_by_case_are_two_items_and_the_deletion_of_one_settles_it_alone()
+    {
+        var queue = new DueQueue(10, TimeSpan.FromSeconds(5), "expiries");
+        var due = Start.UtcDateTime.AddMinutes(-1);
+        queue.Load([new StoredToExpire(Account, "Data.csv", null, due), new StoredToExpire(Account, "data.csv", null, due)], last: true);
+        Assert.That(queue.Waiting, Is.EqualTo(2));
+        var deleted = Deleted("data.csv");
+        queue.Apply(ExpiryEvents.Read(deleted.Type, deleted.Data, deleted.Metadata)!);
+        Assert.That(queue.Due(Start.UtcDateTime, out _).Select(c => c.Data["Key"]!.GetValue<string>()), Is.EqualTo(new[] { "Data.csv" }));
+    }
+
+    [Test]
+    public void A_read_again_keeps_folding_what_a_read_under_way_already_waits_to_fold()
+    {
+        var queue = new DueQueue(10, TimeSpan.FromSeconds(5), "expiries");
+        var due = Start.UtcDateTime.AddMinutes(-1);
+        var item = new StoredToExpire(Account, "data/a.csv", null, due);
+        queue.Reading();
+        queue.Load([item], last: false);
+        var deleted = Deleted("data/a.csv");
+        queue.Apply(ExpiryEvents.Read(deleted.Type, deleted.Data, deleted.Metadata)!);
+        queue.ReadingAgain();
+        queue.Load([item], last: true);
+        Assert.That(queue.Waiting, Is.Zero, "a read model behind the deletion does not bring it back");
     }
 
     [Test]

@@ -51,6 +51,12 @@ public sealed class DueQueue(int perDay, TimeSpan retry, string what)
         _reading = true;
     }
 
+    /// <summary>A read again is coming: what is folded from now on is folded onto it, and so is what a read under way already waits to fold.</summary>
+    public void ReadingAgain()
+    {
+        if (!_reading) Reading();
+    }
+
     public void Apply(DueChange change)
     {
         Fold(change);
@@ -128,8 +134,6 @@ public sealed class DueQueue(int perDay, TimeSpan retry, string what)
                 break;
             case DueChange.Settled settled:
                 _waiting.Remove(settled.Id);
-                break;
-            case DueChange.Changed:
                 break;
             case DueChange.OwnerClosed closed:
                 foreach (var gone in _waiting.Values.Where(e => string.Equals(e.Owner, closed.Owner, StringComparison.OrdinalIgnoreCase)).Select(e => e.Id).ToList())

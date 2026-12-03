@@ -8,8 +8,8 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// <summary>One item stored that expires: the account that stores it, an object's key or an order whose output it is, and when it expires.</summary>
 public sealed record StoredToExpire(string AccountId, string? Key, string? OrderId, DateTime ExpiresAt) : IDue
 {
-    /// <summary>An object by its account and key, an output by its order: what its deletion's event names.</summary>
-    public static string IdOf(string account, string key) => $"{account}/{key}";
+    /// <summary>An object by its account and key, an output by its order: what its deletion's event names. The key goes as the hex of its bytes, since keys differ by case and the queue's ids do not.</summary>
+    public static string IdOf(string account, string key) => $"{account}/{Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(key))}";
 
     string IDue.Id => OrderId ?? IdOf(AccountId, Key!);
     string IDue.Owner => AccountId;
