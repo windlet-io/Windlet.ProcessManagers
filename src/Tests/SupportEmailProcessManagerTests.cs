@@ -107,7 +107,7 @@ public class SupportEmailProcessManagerTests
         Assert.That(request.Headers["X-On-Behalf-Of"], Is.EqualTo(SupportEmailProcessManager.Sender));
         Assert.That(Sent()[0]["dataschema"]!.GetValue<string>(), Does.StartWith("send-support-reply-email"));
 
-        Assert.That(await Eventually(() => service.Handled >= before + 2), Is.True, "the event and the answer to its send handled (spec#335)");
+        Assert.That(await Eventually(() => service.Handled >= before + 2), Is.True, "the event and the answer to its send handled (Windlet.Ui#206)");
         var handled = service.Handled;
         _events.Raise(new MarketSignal.Event("SupportReplyEmailedV1", "s", Bytes($$"""{"ReplyId":"{{Reply}}"}"""), Bytes("{}")));
         Assert.That(await Eventually(() => service.Handled > handled), Is.True, "its settling event handled before the clock moves");

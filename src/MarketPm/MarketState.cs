@@ -13,7 +13,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// still shows it does not bring it back.</item>
 /// <item>A node keeps the latest of its readings across an alignment: the board's come from the telemetry's index, which may
 /// be behind what market-pm's own queue delivered.</item>
-/// <item>A node's free-since (<see cref="BoardNode.FreeSince"/>, spec#333) is market-pm's own and on no board: the moment the last order left it
+/// <item>A node's free-since (<see cref="BoardNode.FreeSince"/>, Windlet.Ui#204) is market-pm's own and on no board: the moment the last order left it
 /// (ended, requeued off it, deleted), or it came up, or it was opened, whichever is latest. Market-pm does not know how long a node was free before
 /// it watched, so a node first seen at an alignment counts from that alignment, and every node counts again from a subscription confirmed after
 /// a gap (<see cref="Watch"/>): an order placed and ended while it was not subscribed is on no board. It is kept across an alignment, as the
@@ -142,7 +142,7 @@ public sealed class MarketState
                     IdleSince = s.Status is BoardNode.Closed or BoardNode.Retired ? null : moved.IdleSince
                 });
             case MarketChange.NodeIdled i:
-                // The market told a stretch: its people are owed one email of it (spec#333), asked until the accounts' component records
+                // The market told a stretch: its people are owed one email of it (Windlet.Ui#204), asked until the accounts' component records
                 // what came of it. Heard on the subscription only: a stretch an alignment shows was told before market-pm watched. The
                 // same stretch heard again (an alignment folds what arrived since the confirmation twice) owes nothing new.
                 if (!_nodes.TryGetValue(i.NodeId, out var idled)) return false;

@@ -40,7 +40,7 @@ public sealed class MarketPmSettings
     /// <summary>How long a command sent is not sent again, and a device placed on stays held, while its event has not arrived.</summary>
     public int ResendSeconds { get; set; } = 30;
     /// <summary>How long one call to the API may take, a read's retries included: above the API's SettleSeconds (20), since a command
-    /// the API confirms in the store (fail-job-output) answers only once it is folded or that bound has passed (spec#314).</summary>
+    /// the API confirms in the store (fail-job-output) answers only once it is folded or that bound has passed (Windlet.Ui#187).</summary>
     public int CallSeconds { get; set; } = 25;
     /// <summary>How long a command the API did not take waits before it is sent again.</summary>
     public int RetrySeconds { get; set; } = 5;
@@ -52,11 +52,11 @@ public sealed class MarketPmSettings
     public int InvitationEmailsPerDay { get; set; } = 200;
     /// <summary>The most different answers emailed in a day: a flood waits for the next day.</summary>
     public int SupportEmailsPerDay { get; set; } = 200;
-    /// <summary>Off: funding-pm reads and sends nothing, and no order's cash is drawn. On once the platform draws cash for what it meters (spec#203).</summary>
+    /// <summary>Off: funding-pm reads and sends nothing, and no order's cash is drawn. On once the platform draws cash for what it meters (Windlet.Ui#96).</summary>
     public bool FundingDrawsEnabled { get; set; } = false;
     /// <summary>The most different runs drawn for in a day: a flood of draws waits for the next day, told once.</summary>
     public int FundingDrawsPerDay { get; set; } = 10_000;
-    /// <summary>Off: expiry-pm reads and sends nothing, and nothing stored expires. On once the platform deletes what is kept past its storage.keep_days (spec#390).</summary>
+    /// <summary>Off: expiry-pm reads and sends nothing, and nothing stored expires. On once the platform deletes what is kept past its storage.keep_days (Windlet.Ui#248).</summary>
     public bool ExpiryEnabled { get; set; } = false;
     /// <summary>The most different items expired in a day: a flood waits for the next day, told once.</summary>
     public int ExpiriesPerDay { get; set; } = 10_000;

@@ -6,7 +6,7 @@ using Windlet.ProcessManagers.MarketPm;
 
 namespace Tests;
 
-/// <summary>What is stored is deleted once it is due (spec#390), through the same loop as the draws: aligned on the API's list of what expires, asleep until the first is due, settled by its deletion, read again on whatever may move an expiry.</summary>
+/// <summary>What is stored is deleted once it is due (Windlet.Ui#248), through the same loop as the draws: aligned on the API's list of what expires, asleep until the first is due, settled by its deletion, read again on whatever may move an expiry.</summary>
 public class ExpiryProcessManagerTests
 {
     private const string Account = "7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f";

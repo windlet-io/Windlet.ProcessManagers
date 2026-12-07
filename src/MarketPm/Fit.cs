@@ -7,7 +7,7 @@ public static class Fit
 {
     public static string? Id(JsonObject device) => Board.Text(device, "id");
 
-    /// <summary>The device's name as the node reports it (Windlet.Node's readings), which an order's accepted device names match (spec#291).</summary>
+    /// <summary>The device's name as the node reports it (Windlet.Node's readings), which an order's accepted device names match (Windlet.Ui#171).</summary>
     public static string? Name(JsonObject device) => Board.Text(device, "name");
 
     public static long TotalMemory(JsonObject device) =>
@@ -19,32 +19,32 @@ public static class Fit
     /// Whether a node gives an order the job memory it holds: always for an order with no host floor; for one with a
     /// floor, when the node's readings said how much host memory its jobs share and that, less what its other orders hold (their
     /// floors), is the floor or more. A node that said none gives none: a build from before it said, which the edge holds anyway
-    /// (spec#134). The same as Windlet.Api's Placement.
+    /// (Windlet.Ui#34). The same as Windlet.Api's Placement.
     /// </summary>
     public static bool GivesHostMemory(BoardNode node, long? hostMemoryBytes, long held = 0) =>
         hostMemoryBytes is not > 0 || node.HostMemoryBytes is { } pool && pool - held >= hostMemoryBytes;
 
     /// <summary>
-    /// Whether a node pulls an order's image (spec#163): one that said no image bound pulls any; one that did, an image whose layers, as
+    /// Whether a node pulls an order's image (Windlet.Ui#62): one that said no image bound pulls any; one that did, an image whose layers, as
     /// the platform's registry holds them, are not larger. An order whose image is elsewhere is not sized and goes anywhere; the node
     /// still gives up a pull that grows past its bound. The same as Windlet.Api's Placement, which refuses at run-job an image no node takes.
     /// </summary>
     public static bool HoldsImage(BoardNode node, long? imageBytes) => imageBytes is not > 0 || node.ImageBoundBytes is not { } bound || bound >= imageBytes;
 
     /// <summary>
-    /// Whether a node gives an order the network it asked for (spec#211): any node for an order that asked for none; for one that did, only
+    /// Whether a node gives an order the network it asked for (Windlet.Ui#104): any node for an order that asked for none; for one that did, only
     /// a node whose readings said it offers one. A node that said nothing offers nothing. The same as Windlet.Api's Placement.
     /// </summary>
     public static bool GivesNetwork(BoardNode node, string? network) => network is null || node.JobNetwork;
 
     /// <summary>
-    /// Whether a node gives an order the port it asked for (spec#211): any node for an order that asked for none; for one that did, only a
+    /// Whether a node gives an order the port it asked for (Windlet.Ui#104): any node for an order that asked for none; for one that did, only a
     /// node whose readings said it offers ports, which it says while it holds its tunnel to the gateway. A node that said nothing offers none.
     /// The same as Windlet.Api's Placement.
     /// </summary>
     public static bool GivesPort(BoardNode node, int? port) => port is null || node.JobPort;
 
-    /// <summary>Whether a node gives an order the landing it asked for (spec#218): any node for an order that did not ask; for one that did, only a node whose readings say it does.</summary>
+    /// <summary>Whether a node gives an order the landing it asked for (Windlet.Ui#108): any node for an order that did not ask; for one that did, only a node whose readings say it does.</summary>
     public static bool GivesLand(BoardNode node, bool land) => !land || node.JobLand;
 
     public static bool HasDisk(BoardNode node, long? diskBytes, long held = 0) =>
@@ -52,7 +52,7 @@ public static class Fit
 
     /// <summary>
     /// How far short of an order's device memory floor a device may report and still meet it, in percent: what the driver and the
-    /// system reserve never keeps a card from its size (a 32 GB card reports 31.84 GiB, an 80 GB one 79 GiB; behavioralstate/spec#153),
+    /// system reserve never keeps a card from its size (a 32 GB card reports 31.84 GiB, an 80 GB one 79 GiB; Windlet.Ui#52),
     /// and the menu keeps its round numbers. The same as Windlet.Api's Placement, which answers get-menu.
     /// </summary>
     public const int MemoryTolerancePercent = 3;

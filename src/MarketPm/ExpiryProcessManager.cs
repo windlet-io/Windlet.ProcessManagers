@@ -88,7 +88,7 @@ public sealed class KurrentExpiryEvents(KurrentDB.Client.KurrentDBClient store)
     : KurrentDueEvents(store, ExpiryEvents.AccountPrefix, ExpiryEvents.PlatformPrefix, ExpiryEvents.OrderingPrefix), IExpiryEvents;
 
 /// <summary>
-/// What is stored is deleted once it was kept as long as its own value, the account's or the platform's storage.keep_days says (spec#390), through
+/// What is stored is deleted once it was kept as long as its own value, the account's or the platform's storage.keep_days says (Windlet.Ui#248), through
 /// <see cref="DueProcessManager"/>: aligned on the API's list-expiring-storage, the first to expire first, it sleeps until the first is due and sends
 /// expire-storage, which the edge refuses as NOT_DUE unless it is due by then. An item waits until its deletion's event arrives; whatever may move an
 /// expiry has the list read again. Off until ExpiryEnabled.

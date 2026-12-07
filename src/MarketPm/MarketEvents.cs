@@ -24,13 +24,13 @@ public abstract record MarketChange
     public sealed record NodeStatus(string NodeId, string Status, bool? Holds) : MarketChange;
     /// <summary>A stream deleted (an account cleaned up): its order or node is gone.</summary>
     public sealed record Deleted(string? Order, string? NodeId) : MarketChange;
-    /// <summary>The market told a node idle (spec#333): its stretch, since when.</summary>
+    /// <summary>The market told a node idle (Windlet.Ui#204): its stretch, since when.</summary>
     public sealed record NodeIdled(string NodeId, DateTime Since) : MarketChange;
     /// <summary>The market told a node's idle stretch ended: an order was placed on it.</summary>
     public sealed record NodeIdleEnded(string NodeId) : MarketChange;
     /// <summary>The accounts' component recorded what came of an idle stretch's email, sent or refused for good, for the last person owed it: nothing more is asked for it.</summary>
     public sealed record IdleMailSettled(string TenantId, string Node, DateTime Since) : MarketChange;
-    /// <summary>The platform's market.idle_node_seconds set (spec#333): how long a node is free before it is told idle; 0, never.</summary>
+    /// <summary>The platform's market.idle_node_seconds set (Windlet.Ui#204): how long a node is free before it is told idle; 0, never.</summary>
     public sealed record IdleNotice(int Seconds) : MarketChange;
 }
 
@@ -47,13 +47,13 @@ public static class MarketEvents
     public static readonly string[] IdleMailStreams = ["WindletAccounting-Collaborating-", "WindletAccounting-ManagingAccount-"];
 
     /// <summary>The platform's settings stream, Windlet.Accounting's ConfiguringPlatform under the platform's id: a setting market-pm
-    /// decides by (market.idle_node_seconds, spec#333), set there, is folded from the event itself, as a set, never by reading the board again.</summary>
+    /// decides by (market.idle_node_seconds, Windlet.Ui#204), set there, is folded from the event itself, as a set, never by reading the board again.</summary>
     public static string SettingsStream(string platformTenantId) => $"WindletAccounting-ConfiguringPlatform-{platformTenantId}";
 
     public const string IdleNoticeSetting = "market.idle_node_seconds";
 
     /// <summary>
-    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.idle_node_seconds, a string of digits (spec#333; one that is not is nothing, and what held holds); null for any other.
+    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.idle_node_seconds, a string of digits (Windlet.Ui#204; one that is not is nothing, and what held holds); null for any other.
     /// </summary>
     private static MarketChange? Setting(ReadOnlySpan<byte> data)
     {
@@ -134,7 +134,7 @@ public static class MarketEvents
         ["IdleNodeEmailRejectedV1"] = MailSettled
     };
 
-    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth and eleventh, an order by what it accepts (spec#252, an own card since spec#291), carry the floors of what it asked for as the others do. The node floors of the tenth and eleventh (spec#287) place nothing since spec#373.</summary>
+    /// <summary>An order taken, with its floors: the host memory one only when its size has one, the disk from the third version, the image's size on the fourth, that it lands on the eighth; the ninth and eleventh, an order by what it accepts (Windlet.Ui#141, an own card since Windlet.Ui#171), carry the floors of what it asked for as the others do. The node floors of the tenth and eleventh (Windlet.Ui#167) place nothing since Windlet.Ui#234.</summary>
     private static MarketChange Queued(string id, string? tenant, JsonElement d, DateTime applies) => new MarketChange.OrderQueued(new BoardOrder(
         id, tenant ?? Lower(Text(d, "TenantId")) ?? string.Empty, At(d, "QueuedAt", applies), Int(d, "DeadlineSeconds"), Long(d, "MemoryBytes") ?? 0,
         Text(d, "ComputeApi") ?? string.Empty, Text(d, "ComputeVersion"), null, null, null, null, Long(d, "HostMemoryBytes"), Long(d, "DiskBytes"), ImageBytes: Long(d, "ImageBytes"), Network: Text(d, "Network"), Port: Int(d, "Port"), Land: d.TryGetProperty("Land", out var land) && land.ValueKind == JsonValueKind.True,
@@ -237,7 +237,7 @@ public abstract record ReadingSignal
     /// A node's readings as the edge took them: its devices verbatim, when, the host memory its jobs share, its free disk and the most
     /// an order's image may take on it (each null when it said none), and
     /// whether it is draining to upgrade itself and whether the edge holds it for a build below the contracts the platform serves
-    /// (spec#134; each false when it said none).
+    /// (Windlet.Ui#34; each false when it said none).
     /// </summary>
     public sealed record Reading(string NodeId, JsonArray Devices, DateTime ReceivedAt, long? HostMemoryBytes = null, long? FreeDiskBytes = null,
         long? ImageBoundBytes = null, bool Draining = false, bool Held = false, bool JobNetwork = false, bool JobPort = false, bool JobLand = false) : ReadingSignal;

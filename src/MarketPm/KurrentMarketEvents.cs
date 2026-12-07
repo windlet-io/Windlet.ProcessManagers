@@ -5,7 +5,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
 /// <see cref="IMarketEvents"/> on KurrentDB: <c>SubscribeToAll(FromAll.End)</c> filtered on the server to the market's streams,
-/// as Sudio's process managers subscribe, and to the platform's settings stream, whose market.idle_node_seconds it tells idle nodes by (spec#333).
+/// as Sudio's process managers subscribe, and to the platform's settings stream, whose market.idle_node_seconds it tells idle nodes by (Windlet.Ui#204).
 /// </summary>
 public sealed class KurrentMarketEvents(KurrentDBClient store, MarketPmSettings settings) : IMarketEvents
 {

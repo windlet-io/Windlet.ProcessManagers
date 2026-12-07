@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>
-/// The email owed for an idle stretch (spec#333): the stretch, until when it is worth asking, and when it is asked next (null: now). It is
+/// The email owed for an idle stretch (Windlet.Ui#204): the stretch, until when it is worth asking, and when it is asked next (null: now). It is
 /// asked of the accounts' component until that component records what came of it, since a mail provider that decided nothing records nothing.
 /// </summary>
 public sealed record IdleMail(DateTime Since, DateTime Until, DateTime? NextAt = null)
@@ -19,7 +19,7 @@ public sealed record IdleMail(DateTime Since, DateTime Until, DateTime? NextAt =
 }
 
 /// <summary>
-/// What an order accepts (spec#291, the private fleet): the offer it was taken as, <see cref="Own"/> for its account's own card, and the
+/// What an order accepts (Windlet.Ui#171, the private fleet): the offer it was taken as, <see cref="Own"/> for its account's own card, and the
 /// device names its cards are matched by. A card is of it when the name it reports is one of them, ignoring case and the spaces around it.
 /// </summary>
 public sealed record BoardOffer(string Offer, IReadOnlyList<string> DeviceNames)
@@ -47,7 +47,7 @@ public sealed record BoardOffer(string Offer, IReadOnlyList<string> DeviceNames)
 
 /// <summary>
 /// A live order as get-market-board serves it: its account, its floors (its card's device memory, the job memory it holds of its node and
-/// its disk), the cards it accepts (null for an order by size, taken before spec#373, which no node takes), where it is placed and since when it runs or is asked to stop; once a node failed it before it started, its attempt, when it was queued
+/// its disk), the cards it accepts (null for an order by size, taken before Windlet.Ui#234, which no node takes), where it is placed and since when it runs or is asked to stop; once a node failed it before it started, its attempt, when it was queued
 /// again and the nodes that failed it (null when none), never placed on again; its image's layers as the platform's registry holds
 /// them (null for an image elsewhere), never placed on a node whose image bound is under it.
 /// </summary>
@@ -68,8 +68,8 @@ public sealed record BoardOrder(
 /// get-hardware-state), the host memory its latest readings say its jobs share (null when they said none), its status on the
 /// market (onboarding, onboarded, open, closed, retired; null for a node registered on an account), its free disk and the most an
 /// order's image may take on it (each null when its readings said none), whether it offers an order a network, whether it offers one a port, whether it is draining to upgrade itself, and whether the edge holds it for a build
-/// below the contracts the platform serves (spec#134: nothing is placed on either). <c>IdleSince</c> is the idle stretch the market has told and
-/// not ended (spec#333; the board's <c>idle_since</c>, <c>NodeIdledV1</c>'s <c>Since</c>), null when it is not idle. <c>FreeSince</c> is market-pm's own
+/// below the contracts the platform serves (Windlet.Ui#34: nothing is placed on either). <c>IdleSince</c> is the idle stretch the market has told and
+/// not ended (Windlet.Ui#204; the board's <c>idle_since</c>, <c>NodeIdledV1</c>'s <c>Since</c>), null when it is not idle. <c>FreeSince</c> is market-pm's own
 /// process state, never on the wire: since when it has had nothing placed on it, as market-pm itself saw (<see cref="MarketState"/>); <c>OrderLeftAt</c>,
 /// its own too, is when it last saw an order leave the node, which a start or a gap in the subscription never moves; and <c>Mail</c>,
 /// its own as well, is the idle stretch it heard the market tell and whose email is not recorded yet (<c>send-idle-node-email</c>), with
@@ -101,7 +101,7 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
     int? InputSeconds = null, int? OutputSeconds = null, int? IdleNoticeSeconds = null)
 {
     /// <summary>
-    /// Whether a free node is told idle at all (spec#333): the platform's market.idle_node_seconds, the board's
+    /// Whether a free node is told idle at all (Windlet.Ui#204): the platform's market.idle_node_seconds, the board's
     /// <c>settings.market_idle_node_seconds</c>, is how long a node is free before it is told; null or 0 is off, and nothing is ever told idle.
     /// </summary>
     public bool TellsIdle => IdleNoticeSeconds is > 0;

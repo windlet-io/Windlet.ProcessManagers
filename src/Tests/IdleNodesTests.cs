@@ -6,7 +6,7 @@ using static Tests.Boards;
 namespace Tests;
 
 /// <summary>
-/// Idle nodes (behavioralstate/spec#333): a node up, holding a key, on the market, with nothing placed on it nor being placed, free for the
+/// Idle nodes (Windlet.Ui#204): a node up, holding a key, on the market, with nothing placed on it nor being placed, free for the
 /// platform's market.idle_node_seconds, is told idle once a stretch, and told active when an order is then placed on it. The decision, the
 /// moment the clock names for it, the folds that keep each node's free-since and idle-since, and what is read off the events and the board.
 /// </summary>

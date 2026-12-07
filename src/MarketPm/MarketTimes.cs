@@ -3,7 +3,7 @@ namespace Windlet.ProcessManagers.MarketPm;
 /// <summary>
 /// When the clock alone could change what <see cref="MarketDecisions"/> decides, with no event or reading in between: the first
 /// moment after now a node up falls silent past the bound (once the readings have been trusted for the whole bound), a queued
-/// order's wait ends, a job outlives its deadline or a stop its grace, a placed order passes its fetch bound or a pending output its upload bound, a free node's idle notice ends (spec#333). Pure. Between two of them nothing is due, so market-pm
+/// order's wait ends, a job outlives its deadline or a stop its grace, a placed order passes its fetch bound or a pending output its upload bound, a free node's idle notice ends (Windlet.Ui#204). Pure. Between two of them nothing is due, so market-pm
 /// sleeps until the first, and an event or a reading wakes it sooner.
 /// </summary>
 public static class MarketTimes

@@ -25,12 +25,12 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// <item>A placed order not started past the board's storage.input_seconds: failed, inputs-not-fetched. An output pending past storage.output_seconds: fail-job-output. A queued order is placed only where the node's free disk, less the disks it keeps, holds its disk.</item>
 /// <item>A placed order whose node is not up (or lost now): failed, node-lost. A stop its node did not confirm within the grace:
 /// ended. A job running past its DeadlineSeconds: asked to stop.</item>
-/// <item>A queued order, oldest first: placed on the smallest free device that meets its floors and whose name its accepted card names (a bigger one only once every smaller one that fits is taken), placed as what it accepted (spec#291); of a node of its own account that is up, holds a key,
+/// <item>A queued order, oldest first: placed on the smallest free device that meets its floors and whose name its accepted card names (a bigger one only once every smaller one that fits is taken), placed as what it accepted (Windlet.Ui#171); of a node of its own account that is up, holds a key,
 /// is on the market (a node of the fleet once opened, a node registered on an account until closed) and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
 /// on this read, still holds the order's (a device is free when it is not busy, runs no live order and is held by no placement in
 /// flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
 /// <item>A node up, holding a key and on the market, with no order placed on it and no placement in flight to it or decided on this read, free for
-/// the platform's market.idle_node_seconds or more (off at 0 or none) and not told idle yet: told idle, since when it was free (spec#333). A node
+/// the platform's market.idle_node_seconds or more (off at 0 or none) and not told idle yet: told idle, since when it was free (Windlet.Ui#204). A node
 /// told idle with an order placed on it: told active. Each at most once a stretch: the first's id is the node and the since, the second's the
 /// node and the idle stretch it ends, the market guards each on the node's stream, and once its event is folded (NodeIdledV1 sets the
 /// stretch, NodeIdleEndedV1 clears it) nothing more is decided; until then a second send is the same command.</item>
@@ -132,7 +132,7 @@ public static class MarketDecisions
                     new JsonObject { ["Order"] = output.Order, ["TenantId"] = output.TenantId, ["Reason"] = OutputNotUploadedReason },
                     $"ended at {output.EndedAt:O}, not stored in {outputWait.TotalSeconds}s"));
 
-        // Idle nodes (spec#333), after the placements, so a node given an order on this very read is not told idle. A node not up has no
+        // Idle nodes (Windlet.Ui#204), after the placements, so a node given an order on this very read is not told idle. A node not up has no
         // stretch to tell or end: the market ends it itself when the node is lost, closed or retired.
         foreach (var node in up.Values)
         {
@@ -150,7 +150,7 @@ public static class MarketDecisions
                 commands.Add(NodeCommand("mark-node-idle", "MarkNodeIdle", node, Iso(freeSince), $"nothing placed on it since {Iso(freeSince)}, {board.IdleNoticeSeconds}s or more", ("Since", Iso(freeSince))));
         }
 
-        // The email of an idle stretch the market told (spec#333): asked of the accounts' component on the node's account's route until it
+        // The email of an idle stretch the market told (Windlet.Ui#204): asked of the accounts' component on the node's account's route until it
         // records what came of it, whatever became of the node since, since the machine sat idle and its people are owed the word. Its id
         // is the node and the stretch, and the component emails nobody twice for one.
         foreach (var node in board.Nodes.Where(n => n.Mail is { } mail && mail.Due(now)))
@@ -165,11 +165,11 @@ public static class MarketDecisions
     private static string Iso(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// The smallest free device that meets the order's floors, by its memory, on a node of the order's own account that can take it (spec#291,
+    /// The smallest free device that meets the order's floors, by its memory, on a node of the order's own account that can take it (Windlet.Ui#171,
     /// the private fleet: a team's orders run on its own cards): a small order takes a MIG instance before a whole card, and an order spills
     /// onto a bigger device only once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. Only a
     /// device whose reported name the order accepts takes it, placed as what it accepted; an order that accepts none (by size, taken before
-    /// spec#373) takes no device. A node draining to upgrade itself takes none of it, nor does one the edge holds for its build's contract (spec#134).
+    /// Windlet.Ui#234) takes no device. A node draining to upgrade itself takes none of it, nor does one the edge holds for its build's contract (Windlet.Ui#34).
     /// </summary>
     private static (BoardNode Node, string Device, string Offer)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
         IReadOnlyDictionary<string, long> disks)

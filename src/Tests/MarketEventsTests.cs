@@ -22,8 +22,8 @@ public class MarketEventsTests
         MarketChange? Set(string name, string value) =>
             MarketEvents.Read("PlatformSettingSetV1", stream, Encoding.UTF8.GetBytes($$"""{"Name":"{{name}}","Value":"{{value}}","SetAt":"2026-10-24T08:00:00Z"}"""), Encoding.UTF8.GetBytes("{}"));
         Assert.That(stream, Is.EqualTo("WindletAccounting-ConfiguringPlatform-platform-001"), "Evento's stream: its category, its aggregate, the platform's id");
-        Assert.That(Set("market.idle_node_seconds", "900"), Is.EqualTo(new MarketChange.IdleNotice(900)), "spec#333");
-        Assert.That(Set("market.own_nodes_only", "1"), Is.Null, "every order runs on its own account's nodes, whatever it says (spec#373)");
+        Assert.That(Set("market.idle_node_seconds", "900"), Is.EqualTo(new MarketChange.IdleNotice(900)), "Windlet.Ui#204");
+        Assert.That(Set("market.own_nodes_only", "1"), Is.Null, "every order runs on its own account's nodes, whatever it says (Windlet.Ui#234)");
         Assert.That(Set("storage.input_seconds", "1800"), Is.Null, "a setting market-pm does not place by");
         Assert.That(MarketEvents.Read("PlatformSettingSetV1", stream, Encoding.UTF8.GetBytes("not json"), []), Is.Null);
     }
@@ -229,7 +229,7 @@ public class MarketEventsTests
         Assert.That(Read("JobPlacedV2", Order, new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0", ["DiskBytes"] = 100 * Gb, ["PlacedAt"] = "2026-10-24T07:59:50Z" }, Meta("o-1", "buyer")),
             Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)));
         Assert.That(Read("JobPlacedV3", Order, new JsonObject { ["NodeId"] = "n-1", ["Device"] = "gpu-0", ["DiskBytes"] = 100 * Gb, ["Offer"] = "rtx-3090", ["Model"] = "RTX 3090", ["PricePerSecond"] = 0.00008, ["PlacedAt"] = "2026-10-24T07:59:50Z" }, Meta("o-1", "buyer")),
-            Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)), "an order by an offer or a filter placed as one of its offers (spec#253) holds its device as any");
+            Is.EqualTo(new MarketChange.OrderPlaced("o-1", "n-1", "gpu-0", Now.AddSeconds(-10), 100 * Gb)), "an order by an offer or a filter placed as one of its offers (Windlet.Ui#142) holds its device as any");
     }
 
     [Test]

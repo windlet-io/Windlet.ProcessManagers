@@ -67,7 +67,7 @@ public interface IFundingEvents : IDueEvents;
 public sealed class KurrentFundingEvents(KurrentDB.Client.KurrentDBClient store) : KurrentDueEvents(store, FundingEvents.OrderingPrefix, FundingEvents.FundingPrefix), IFundingEvents;
 
 /// <summary>
-/// Every order that ended billed more than nothing draws that amount from its account's cash (spec#203's decisions 4 and 5), through
+/// Every order that ended billed more than nothing draws that amount from its account's cash (Windlet.Ui#96's decisions 4 and 5), through
 /// <see cref="DueProcessManager"/>: subscribed to the orders' metering and the accounts' draws, aligned on the API's undrawn runs. A run waits
 /// until its CashDrawnV1 arrives, whether its account is open or closed, and never expires: what the market metered is owed. Its only output
 /// is draw-cash, its id the order, so a second send draws nothing. Off until FundingDrawsEnabled.

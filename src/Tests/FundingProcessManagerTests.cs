@@ -119,7 +119,7 @@ public class FundingProcessManagerTests
         Assert.That(_wire.Requests.Single(r => r.Method == "POST").Headers["X-On-Behalf-Of"], Is.EqualTo(FundingProcessManager.Sender));
         Assert.That(Sent()[0]["dataschema"]!.GetValue<string>(), Does.StartWith("draw-cash"));
 
-        Assert.That(await Eventually(() => service.Handled >= before + 2), Is.True, "the event and the answer to its send handled (spec#335)");
+        Assert.That(await Eventually(() => service.Handled >= before + 2), Is.True, "the event and the answer to its send handled (Windlet.Ui#206)");
         var handled = service.Handled;
         _events.Raise(Drawn());
         Assert.That(await Eventually(() => service.Handled > handled), Is.True, "the draw's event handled before the clock moves");
@@ -136,7 +136,7 @@ public class FundingProcessManagerTests
         var handled = service.Handled;
         _events.Raise(Metered());
         Assert.That(await Eventually(() => Sent().Count == 1), Is.True);
-        // Its answer handled before the clock moves: an answer handled after would date the send from the later moment (spec#335).
+        // Its answer handled before the clock moves: an answer handled after would date the send from the later moment (Windlet.Ui#206).
         Assert.That(await Eventually(() => service.Handled >= handled + 2), Is.True, "the event and the answer handled");
         _clock.Advance(DueQueue.Resend);
         Assert.That(await Eventually(() => Sent().Count == 2), Is.True);

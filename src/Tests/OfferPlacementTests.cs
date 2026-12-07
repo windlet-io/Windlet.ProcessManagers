@@ -6,9 +6,9 @@ using static Tests.Boards;
 namespace Tests;
 
 /// <summary>
-/// Placement on the account's own card (behavioralstate/spec#291, the private fleet; spec#373): an order goes only to a card of its own
+/// Placement on the account's own card (Windlet.Ui#171, the private fleet; Windlet.Ui#234): an order goes only to a card of its own
 /// account whose reported name it accepts, the best fit first, and is placed as what it accepted; another account's card of the same name
-/// never takes it, and an order that accepts none, by size from before spec#373, takes no device.
+/// never takes it, and an order that accepts none, by size from before Windlet.Ui#234, takes no device.
 /// </summary>
 public class OfferPlacementTests
 {
@@ -56,7 +56,7 @@ public class OfferPlacementTests
         var bySize = Queued(memory: 24 * Gb, queued: Now.AddSeconds(-10), deadline: 600) with { Accepted = null };
         var free = Rig("n-1", Device(name: Rtx4090));
 
-        Assert.That(Decide(Of([bySize], [free])), Is.Empty, "an order by size, taken before spec#373, is placed nowhere");
+        Assert.That(Decide(Of([bySize], [free])), Is.Empty, "an order by size, taken before Windlet.Ui#234, is placed nowhere");
         var failed = Decide(Of([bySize with { QueuedAt = Now.AddSeconds(-600) }], [free])).Single();
         Assert.That((failed.Schema, failed.Data["Why"]!.GetValue<string>()), Is.EqualTo(("fail-job", MarketDecisions.NoNodeInTime)));
     }

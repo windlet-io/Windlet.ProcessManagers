@@ -28,7 +28,7 @@ internal static class Boards
     /// <summary>A node of the fleet, up with one free device, at this status on the market.</summary>
     public static BoardNode FleetNode(string status, string id = "n-1") => Node(id) with { TenantId = "fleet-001", Status = status };
 
-    /// <summary>An order of the nodes' own account, by its own card: <see cref="Device"/>'s default name (spec#291).</summary>
+    /// <summary>An order of the nodes' own account, by its own card: <see cref="Device"/>'s default name (Windlet.Ui#171).</summary>
     public static BoardOrder Queued(string id = "o-1", DateTime? queued = null, int? deadline = null, long memory = 8 * Gb, string api = "cuda", string? version = null, long? hostMemory = null) =>
         new(id, "operator", queued ?? Now.AddSeconds(-10), deadline, memory, api, version, null, null, null, null, hostMemory, Accepted: [new BoardOffer(BoardOffer.Own, ["a device"])]);
 
