@@ -24,7 +24,9 @@ public class MarketEventsTests
         Assert.That(stream, Is.EqualTo("WindletAccounting-ConfiguringPlatform-platform-001"), "Evento's stream: its category, its aggregate, the platform's id");
         Assert.That(Set("market.idle_node_seconds", "900"), Is.EqualTo(new MarketChange.IdleNotice(900)), "Windlet.Ui#204");
         Assert.That(Set("market.queue_wait_seconds", "3600"), Is.EqualTo(new MarketChange.QueueWait(3600)), "Windlet.Ui#278");
-        Assert.That(Set("market.queue_wait_seconds", "0"), Is.Null, "no wait at all is not a wait: what held holds");
+        Assert.That(Set("market.queue_wait_seconds", "30"), Is.EqualTo(new MarketChange.QueueWait(86400)), "below the platform's bounds: the default, as the API reads it");
+        Assert.That(Set("market.queue_wait_seconds", "604801"), Is.EqualTo(new MarketChange.QueueWait(86400)), "above them: the default");
+        Assert.That(Set("market.queue_wait_seconds", "abc"), Is.EqualTo(new MarketChange.QueueWait(86400)), "not digits: the default");
         Assert.That(Set("market.own_nodes_only", "1"), Is.Null, "every order runs on its own account's nodes, whatever it says (Windlet.Ui#234)");
         Assert.That(Set("storage.input_seconds", "1800"), Is.Null, "a setting market-pm does not place by");
         Assert.That(MarketEvents.Read("PlatformSettingSetV1", stream, Encoding.UTF8.GetBytes("not json"), []), Is.Null);

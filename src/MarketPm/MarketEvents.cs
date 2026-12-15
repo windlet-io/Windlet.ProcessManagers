@@ -69,9 +69,7 @@ public static class MarketEvents
                 IdleNoticeSetting => int.TryParse(Text(body.RootElement, "Value"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
                     ? new MarketChange.IdleNotice(seconds)
                     : null,
-                QueueWaitSetting => int.TryParse(Text(body.RootElement, "Value"), NumberStyles.None, CultureInfo.InvariantCulture, out var wait) && wait > 0
-                    ? new MarketChange.QueueWait(wait)
-                    : null,
+                QueueWaitSetting => new MarketChange.QueueWait(MarketDecisions.QueueWait(int.TryParse(Text(body.RootElement, "Value"), NumberStyles.None, CultureInfo.InvariantCulture, out var wait) ? wait : null)),
                 _ => null
             };
         }

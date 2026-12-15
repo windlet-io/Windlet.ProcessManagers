@@ -235,6 +235,7 @@ public class MarketDecisionsTests
         Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"operator","Why":"no-node-in-time"}"""));
         Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-86399))])), Is.Empty, "a day when the platform names none");
         Assert.That(Schemas(Decide(Of([Queued(queued: Now.AddSeconds(-86400))]))), Is.EqualTo(new[] { "fail-job" }));
+        Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-3600))]) with { QueueWaitSeconds = 0 }), Is.Empty, "a board out of the platform's bounds waits the default, never no time at all");
     }
 
     [Test]

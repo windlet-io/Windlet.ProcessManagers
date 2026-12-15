@@ -45,6 +45,11 @@ public static class MarketDecisions
     public const int DefaultInputSeconds = 3600;
     public const int DefaultOutputSeconds = 7200;
     public const int DefaultQueueWaitSeconds = 86400;
+    /// <summary>The bounds set-platform-setting holds market.queue_wait_seconds to; a value outside them is the default, as the API reads it.</summary>
+    public const int LeastQueueWaitSeconds = 60, MostQueueWaitSeconds = 604800;
+
+    /// <summary>The queue wait a value read off the board or an event gives: within the bounds, itself; else the default (Windlet.Ui#278).</summary>
+    public static int QueueWait(int? seconds) => seconds is >= LeastQueueWaitSeconds and <= MostQueueWaitSeconds ? seconds.Value : DefaultQueueWaitSeconds;
     public const string OutputNotUploadedReason = "its output was not uploaded within storage.output_seconds";
 
     public static IReadOnlyList<MarketCommand> Decide(Board board, DateTime now, DateTime? telemetryCurrentSince, IReadOnlyCollection<Placement> inFlight, MarketRules rules)
@@ -123,7 +128,7 @@ public static class MarketDecisions
                     $"on {free.Node.Name} of {free.Node.TenantId}, {free.Device}, as {free.Offer}", [.. where, ("Offer", free.Offer)]));
                 continue;
             }
-            var wait = TimeSpan.FromSeconds(board.QueueWaitSeconds ?? DefaultQueueWaitSeconds);
+            var wait = TimeSpan.FromSeconds(QueueWait(board.QueueWaitSeconds));
             if (now - order.WaitingSince >= wait)
                 commands.Add(OrderCommand("fail-job", "FailJob", order, NoNodeInTime, $"queued at {order.WaitingSince:O}, no node in {wait.TotalSeconds}s", ("Why", NoNodeInTime)));
         }
