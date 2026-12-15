@@ -248,6 +248,7 @@ public class MarketEventsTests
         Assert.That(Read("JobFailedV1", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OrderEnded("o-1")));
         Assert.That(Read("OutputsStoredV1", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OutputSettled("o-1")));
         Assert.That(Read("OutputsStoredV2", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OutputSettled("o-1")));
+        Assert.That(Read("OutputsStoredV3", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OutputSettled("o-1")), "an output in the account's own store settles it too (Windlet.Ui#288)");
         Assert.That(Read("OutputFailedV1", Order, new JsonObject(), Meta("o-1", "buyer")), Is.EqualTo(new MarketChange.OutputSettled("o-1")));
     }
 }

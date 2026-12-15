@@ -103,6 +103,7 @@ public static class MarketEvents
         ["JobPlacedV3"] = Placed,
         ["OutputsStoredV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["OutputsStoredV2"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
+        ["OutputsStoredV3"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["OutputFailedV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["JobStoppingV1"] = (id, _, d, applies) => new MarketChange.OrderStopping(id, At(d, "AskedAt", applies)),
         ["JobRequeuedV1"] = (id, _, d, applies) => Text(d, "NodeId") is { } node && Int(d, "Attempt") is { } attempt
