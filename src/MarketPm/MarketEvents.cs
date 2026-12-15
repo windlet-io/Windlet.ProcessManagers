@@ -56,7 +56,7 @@ public static class MarketEvents
     public const string QueueWaitSetting = "market.queue_wait_seconds";
 
     /// <summary>
-    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.idle_node_seconds (Windlet.Ui#204) or market.queue_wait_seconds (Windlet.Ui#278), a string of digits (one that is not is nothing, and what held holds); null for any other.
+    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.idle_node_seconds (Windlet.Ui#204) or market.queue_wait_seconds (Windlet.Ui#278), a string of digits. For market.idle_node_seconds one that is not is nothing, and what held holds; market.queue_wait_seconds takes the default instead, as the API reads it, as it does any value outside its bounds. Null for any other setting.
     /// </summary>
     private static MarketChange? Setting(ReadOnlySpan<byte> data)
     {
