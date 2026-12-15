@@ -98,7 +98,7 @@ public sealed record TelemetryPulse(DateTime? PulseAt, bool CaughtUp);
 public sealed record BoardOutput(string Order, string TenantId, DateTime EndedAt, string? NodeId, long? DiskBytes);
 
 public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<BoardNode> Nodes, TelemetryPulse Telemetry, IReadOnlyList<BoardOutput>? Outputs = null,
-    int? InputSeconds = null, int? OutputSeconds = null, int? IdleNoticeSeconds = null)
+    int? InputSeconds = null, int? OutputSeconds = null, int? IdleNoticeSeconds = null, int? QueueWaitSeconds = null)
 {
     /// <summary>
     /// Whether a free node is told idle at all (Windlet.Ui#204): the platform's market.idle_node_seconds, the board's
@@ -124,7 +124,8 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
                 root["outputs"] is JsonArray outputs ? outputs.Select(o => ToOutput(o as JsonObject ?? throw new FormatException("an output is not an object"))).ToList() : null,
                 root["settings"] is JsonObject settings ? Value<int>(settings, "storage_input_seconds") : null,
                 root["settings"] is JsonObject waits ? Value<int>(waits, "storage_output_seconds") : null,
-                root["settings"] is JsonObject idle ? Value<int>(idle, "market_idle_node_seconds") : null);
+                root["settings"] is JsonObject idle ? Value<int>(idle, "market_idle_node_seconds") : null,
+                root["settings"] is JsonObject queue ? Value<int>(queue, "market_queue_wait_seconds") : null);
             why = null;
             return board;
         }

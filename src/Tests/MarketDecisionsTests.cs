@@ -16,16 +16,16 @@ public class MarketDecisionsTests
     [Test]
     public void An_order_its_node_failed_is_placed_on_another_node_never_the_same_and_waits_its_deadline_from_when_it_was_queued_again()
     {
-        var requeued = Queued(queued: Now.AddHours(-1), deadline: 600) with { Attempt = 2, RequeuedAt = Now.AddSeconds(-10), TriedNodes = new HashSet<string> { "n-1" } };
-        Assert.That(Decide(Of([requeued], [Node("n-1")])), Is.Empty, "the node that failed it is free, yet never given it again; and it has waited 10s of its 600");
+        var requeued = Queued(queued: Now.AddHours(-1)) with { Attempt = 2, RequeuedAt = Now.AddSeconds(-10), TriedNodes = new HashSet<string> { "n-1" } };
+        Assert.That(Decide(Of([requeued], [Node("n-1")]) with { QueueWaitSeconds = 600 }), Is.Empty, "the node that failed it is free, yet never given it again; and it has waited 10s of the queue's 600");
 
         var place = Decide(Of([requeued], [Node("n-1"), Node("n-2")])).Single();
         Assert.That((place.Schema, place.Data["NodeId"]!.GetValue<string>()), Is.EqualTo(("place-job", "n-2")));
 
         var late = requeued with { RequeuedAt = Now.AddSeconds(-600) };
-        var fail = Decide(Of([late], [Node("n-1")])).Single();
+        var fail = Decide(Of([late], [Node("n-1")]) with { QueueWaitSeconds = 600 }).Single();
         Assert.That((fail.Schema, fail.Data["Why"]!.GetValue<string>()), Is.EqualTo(("fail-job", "no-node-in-time")));
-        Assert.That(fail.Id, Is.Not.EqualTo(Decide(Of([late with { Attempt = 1 }], [Node("n-1")])).Single().Id), "each attempt's decision is its own command");
+        Assert.That(fail.Id, Is.Not.EqualTo(Decide(Of([late with { Attempt = 1 }], [Node("n-1")]) with { QueueWaitSeconds = 600 }).Single().Id), "each attempt's decision is its own command");
     }
 
     [Test]
@@ -228,12 +228,23 @@ public class MarketDecisionsTests
     }
 
     [Test]
-    public void A_queued_order_no_node_takes_fails_once_its_wait_is_over()
+    public void A_queued_order_no_node_takes_fails_once_the_platforms_queue_wait_is_over()
     {
-        Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-899))])), Is.Empty);
-        var failed = Decide(Of([Queued(queued: Now.AddSeconds(-900))])).Single();
+        Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-899))]) with { QueueWaitSeconds = 900 }), Is.Empty);
+        var failed = Decide(Of([Queued(queued: Now.AddSeconds(-900))]) with { QueueWaitSeconds = 900 }).Single();
         Assert.That(failed.Data.ToJsonString(), Is.EqualTo("""{"CorrelationId":"o-1","TenantId":"operator","Why":"no-node-in-time"}"""));
-        Assert.That(Schemas(Decide(Of([Queued(queued: Now.AddSeconds(-60), deadline: 60)]))), Is.EqualTo(new[] { "fail-job" }), "its DeadlineSeconds is its wait");
+        Assert.That(Decide(Of([Queued(queued: Now.AddSeconds(-86399))])), Is.Empty, "a day when the platform names none");
+        Assert.That(Schemas(Decide(Of([Queued(queued: Now.AddSeconds(-86400))]))), Is.EqualTo(new[] { "fail-job" }));
+    }
+
+    [Test]
+    public void An_order_queued_behind_a_running_one_on_the_only_card_waits_past_its_run_limit_and_then_runs()
+    {
+        var running = Placed("o-run", started: Now.AddHours(-3));
+        var behind = Queued("o-eval", queued: Now.AddHours(-1), deadline: 600);
+        Assert.That(Decide(Of([running, behind], [Node()])), Is.Empty, "waited an hour with a 600s run limit: its DeadlineSeconds bounds the run, not the wait (Windlet.Ui#278)");
+        var place = Decide(Of([behind], [Node()])).Single();
+        Assert.That((place.Schema, place.Data["CorrelationId"]!.GetValue<string>()), Is.EqualTo(("place-job", "o-eval")), "the card is free: it runs");
     }
 
     // ── ids ──

@@ -30,6 +30,7 @@ public sealed class MarketState
     private readonly Dictionary<string, BoardOutput> _outputs = new(StringComparer.Ordinal);
     private int? _inputSeconds, _outputSeconds;
     private int? _idleNoticeSeconds;
+    private int? _queueWaitSeconds;
 
     public int Orders => _orders.Count;
     public int Nodes => _nodes.Count;
@@ -53,6 +54,7 @@ public sealed class MarketState
         _inputSeconds = board.InputSeconds;
         _outputSeconds = board.OutputSeconds;
         _idleNoticeSeconds = board.IdleNoticeSeconds;
+        _queueWaitSeconds = board.QueueWaitSeconds;
         foreach (var order in board.Orders.Where(o => !_gone.ContainsKey(o.Order))) _orders.TryAdd(order.Order, order);
         foreach (var node in board.Nodes.Where(n => !_gone.ContainsKey(n.NodeId)))
         {
@@ -158,6 +160,10 @@ public sealed class MarketState
                 if (_idleNoticeSeconds == i.Seconds) return false;
                 _idleNoticeSeconds = i.Seconds;
                 return true;
+            case MarketChange.QueueWait q:
+                if (_queueWaitSeconds == q.Seconds) return false;
+                _queueWaitSeconds = q.Seconds;
+                return true;
             case MarketChange.Deleted d:
                 var gone = false;
                 if (d.Order is { } order) { Gone(order, now); Freed(_orders.GetValueOrDefault(order)?.NodeId, now); gone |= _orders.Remove(order); gone |= _outputs.Remove(order); Gone(OutputKey(order), now); }
@@ -196,7 +202,7 @@ public sealed class MarketState
     /// <summary>The board to decide on: every live order, oldest first, and every node.</summary>
     public Board Snapshot(TelemetryPulse pulse) =>
         new(_orders.Values.OrderBy(o => o.QueuedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _nodes.Values.ToList(), pulse,
-            _outputs.Values.OrderBy(o => o.EndedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _inputSeconds, _outputSeconds, _idleNoticeSeconds);
+            _outputs.Values.OrderBy(o => o.EndedAt).ThenBy(o => o.Order, StringComparer.Ordinal).ToList(), _inputSeconds, _outputSeconds, _idleNoticeSeconds, _queueWaitSeconds);
 
     private static string OutputKey(string order) => $"output|{order}";
 

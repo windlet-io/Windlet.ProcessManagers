@@ -217,7 +217,7 @@ public class MarketStateTests
     {
         var json = System.Text.Json.Nodes.JsonNode.Parse(BoardJson())!.AsObject();
         json["outputs"] = new JsonArray(new JsonObject { ["order"] = "o-9", ["tenant_id"] = "buyer", ["ended_at"] = "2026-10-24T07:00:00Z", ["node_id"] = "n-1", ["disk_bytes"] = 100 * Gb });
-        json["settings"] = new JsonObject { ["storage_input_seconds"] = 1800, ["storage_output_seconds"] = 3600 };
+        json["settings"] = new JsonObject { ["storage_input_seconds"] = 1800, ["storage_output_seconds"] = 3600, ["market_queue_wait_seconds"] = 7200 };
         json["orders"]![0]!["disk_bytes"] = 50 * Gb;
         json["orders"]![0]!["placed_at"] = "2026-10-24T07:59:55Z";
         json["nodes"]![0]!["free_disk_bytes"] = 400 * Gb;
@@ -241,7 +241,7 @@ public class MarketStateTests
         Assert.That(board.Nodes[0].Held, Is.True, "the board's hold, as the edge reads it");
         Assert.That((board.Orders[0].DiskBytes, board.Orders[0].PlacedAt, board.Nodes[0].FreeDiskBytes), Is.EqualTo(((long?)50 * Gb, (DateTime?)Now.AddSeconds(-5), (long?)400 * Gb)));
         Assert.That(board.Outputs!.Single(), Is.EqualTo(new BoardOutput("o-9", "buyer", Now.AddHours(-1), "n-1", 100 * Gb)));
-        Assert.That((board.InputSeconds, board.OutputSeconds), Is.EqualTo(((int?)1800, (int?)3600)));
+        Assert.That((board.InputSeconds, board.OutputSeconds, board.QueueWaitSeconds), Is.EqualTo(((int?)1800, (int?)3600, (int?)7200)));
     }
 
     [Test]

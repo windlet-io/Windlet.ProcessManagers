@@ -7,7 +7,7 @@ namespace Tests;
 internal static class Boards
 {
     public static readonly DateTime Now = new(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc);
-    public static readonly MarketRules Rules = new(TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(900), TimeSpan.FromSeconds(30));
+    public static readonly MarketRules Rules = new(TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     public const long Gb = 1024L * 1024 * 1024;
 
     /// <summary>Since when the telemetry has been current, long enough to trust a node's silence.</summary>

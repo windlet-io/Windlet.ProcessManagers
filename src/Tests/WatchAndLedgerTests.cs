@@ -26,11 +26,11 @@ public class WatchAndLedgerTests
     public void A_command_sent_is_not_sent_again_within_the_window()
     {
         var ledger = new DispatchLedger(TimeSpan.FromSeconds(30));
-        var fail = Decide(Of([Queued(queued: Now.AddHours(-1))])).Single();
+        var fail = Decide(Of([Queued(queued: Now.AddDays(-2))])).Single();
         ledger.Sent(fail, Now);
-        ledger.Align(Of([Queued(queued: Now.AddHours(-1))]), Now.AddSeconds(29));
+        ledger.Align(Of([Queued(queued: Now.AddDays(-2))]), Now.AddSeconds(29));
         Assert.That(ledger.SentRecently(fail), Is.True);
-        ledger.Align(Of([Queued(queued: Now.AddHours(-1))]), Now.AddSeconds(30));
+        ledger.Align(Of([Queued(queued: Now.AddDays(-2))]), Now.AddSeconds(30));
         Assert.That(ledger.SentRecently(fail), Is.False, "the window passed: sent again if still due");
     }
 
@@ -40,12 +40,12 @@ public class WatchAndLedgerTests
         var ledger = new DispatchLedger(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
         Assert.That(ledger.NextExpiry(), Is.Null);
         var place = Decide(Of([Queued()], [Node()])).Single();
-        var fail = Decide(Of([Queued("o-2", queued: Now.AddHours(-1))])).Single();
+        var fail = Decide(Of([Queued("o-2", queued: Now.AddDays(-2))])).Single();
         ledger.Sent(place, Now);
         ledger.Failed(fail, Now.AddSeconds(1));
         Assert.That(ledger.NextExpiry(), Is.EqualTo(Now.AddSeconds(6)), "the failed one's retry");
 
-        ledger.Align(Of([Queued(), Queued("o-2", queued: Now.AddHours(-1))]), Now.AddSeconds(6));
+        ledger.Align(Of([Queued(), Queued("o-2", queued: Now.AddDays(-2))]), Now.AddSeconds(6));
         Assert.That(ledger.SentRecently(fail), Is.False, "tried again");
         Assert.That(ledger.SentRecently(place), Is.True);
         Assert.That(ledger.NextExpiry(), Is.EqualTo(Now.AddSeconds(30)), "the placement's window");
@@ -106,7 +106,7 @@ public class WatchAndLedgerTests
     public void A_command_refused_again_and_again_waits_at_most_an_hour()
     {
         var ledger = new DispatchLedger(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5));
-        var fail = Decide(Of([Queued(queued: Now.AddHours(-1))])).Single();
+        var fail = Decide(Of([Queued(queued: Now.AddDays(-2))])).Single();
         for (var i = 0; i < 20; i++) ledger.Failed(fail, Now);
         Assert.That(ledger.NextExpiry(), Is.EqualTo(Now + DispatchLedger.LongestRetry));
     }

@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace Windlet.ProcessManagers.MarketPm;
 
 /// <summary>The bounds the market keeps.</summary>
-public sealed record MarketRules(TimeSpan NodeSilence, TimeSpan StopGrace, TimeSpan QueueWait, TimeSpan PulseFresh);
+public sealed record MarketRules(TimeSpan NodeSilence, TimeSpan StopGrace, TimeSpan PulseFresh);
 
 /// <summary>One command of the market, sent through the platform API on the account's route; its id is what it is for.</summary>
 public sealed record MarketCommand(string Schema, string Type, string TenantId, string Id, JsonObject Data, string Why)
@@ -28,7 +28,7 @@ public sealed record Placement(string Order, string NodeId, string Device, DateT
 /// <item>A queued order, oldest first: placed on the smallest free device that meets its floors and whose name its accepted card names (a bigger one only once every smaller one that fits is taken), placed as what it accepted (Windlet.Ui#171); of a node of its own account that is up, holds a key,
 /// is on the market (a node of the fleet once opened, a node registered on an account until closed) and whose jobs' shared host memory, less the floors of its live orders, its placements in flight and those decided before it
 /// on this read, still holds the order's (a device is free when it is not busy, runs no live order and is held by no placement in
-/// flight); with none, failed no-node-in-time once its wait (DeadlineSeconds, else the queue's) is over.</item>
+/// flight); with none, failed no-node-in-time once the platform's market.queue_wait_seconds has passed since it was queued, or queued again. Its DeadlineSeconds bounds the run only, from when it started (Windlet.Ui#278).</item>
 /// <item>A node up, holding a key and on the market, with no order placed on it and no placement in flight to it or decided on this read, free for
 /// the platform's market.idle_node_seconds or more (off at 0 or none) and not told idle yet: told idle, since when it was free (Windlet.Ui#204). A node
 /// told idle with an order placed on it: told active. Each at most once a stretch: the first's id is the node and the since, the second's the
@@ -44,6 +44,7 @@ public static class MarketDecisions
     public const string InputsNotFetched = "inputs-not-fetched";
     public const int DefaultInputSeconds = 3600;
     public const int DefaultOutputSeconds = 7200;
+    public const int DefaultQueueWaitSeconds = 86400;
     public const string OutputNotUploadedReason = "its output was not uploaded within storage.output_seconds";
 
     public static IReadOnlyList<MarketCommand> Decide(Board board, DateTime now, DateTime? telemetryCurrentSince, IReadOnlyCollection<Placement> inFlight, MarketRules rules)
@@ -122,7 +123,7 @@ public static class MarketDecisions
                     $"on {free.Node.Name} of {free.Node.TenantId}, {free.Device}, as {free.Offer}", [.. where, ("Offer", free.Offer)]));
                 continue;
             }
-            var wait = order.DeadlineSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : rules.QueueWait;
+            var wait = TimeSpan.FromSeconds(board.QueueWaitSeconds ?? DefaultQueueWaitSeconds);
             if (now - order.WaitingSince >= wait)
                 commands.Add(OrderCommand("fail-job", "FailJob", order, NoNodeInTime, $"queued at {order.WaitingSince:O}, no node in {wait.TotalSeconds}s", ("Why", NoNodeInTime)));
         }

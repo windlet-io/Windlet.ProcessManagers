@@ -49,7 +49,7 @@ After every input it decides; between inputs it sleeps until the first moment th
 | a queued order whose image was sized from the platform's registry (the board's `image_bytes`, `JobQueuedV4`'s `ImageBytes`) on a node whose readings say an image bound (`imageBoundBytes`, the board's `image_bound_bytes`): placed only where the bound is the image's size or more, never pulled minutes into a bound it cannot pass (Windlet.Ui#62); a node that says none, or an image elsewhere, is not checked | `place-job` |
 | a placed order not started past the platform setting `storage.input_seconds` (the board's `settings.storage_input_seconds`, 3600 when it names none), counted from `placed_at` | `fail-job` (`inputs-not-fetched`) |
 | an output pending (an order that told `JobStarted` and ended `JobFinished`, `JobStopped` or a `JobFailed` saying `output_follows`, the board's `outputs`) past `storage.output_seconds` (7200 when the board names none) | `fail-job-output` (the API aborts the upload) |
-| a queued order no node took within its `DeadlineSeconds`, else `QueueWaitSeconds`, counted from when it was queued, or queued again after a node failed it (`requeued_at`) | `fail-job`, `no-node-in-time` (the market's reason then says no other node could take it) |
+| a queued order no node took within the platform's `market.queue_wait_seconds` (the board's `settings.market_queue_wait_seconds`, a day unless set; its `DeadlineSeconds` bounds the run only, Windlet.Ui#278), counted from when it was queued, or queued again after a node failed it (`requeued_at`) | `fail-job`, `no-node-in-time` (the market's reason then says no other node could take it) |
 | a job running past its `DeadlineSeconds` | `stop-overdue-job` |
 | a stop its node did not confirm within `StopGraceSeconds` | `end-unconfirmed-stop` |
 | a node up (and not lost on this look), holding a key and on the market (the board's `status` open or none), with no order placed on it, no placement in flight to it and none decided on this look, free so for the platform setting `market.idle_node_seconds` or more (Windlet.Ui#204; the board's `settings.market_idle_node_seconds`, off at 0 or when it names none) and not told idle yet (the board's `idle_since`, `NodeIdledV1`) | `mark-node-idle`, with `Since`, since when it was free; once a stretch |
@@ -128,7 +128,7 @@ The `ProcessManager` section, from the environment (`ProcessManager__BaasApiKey`
 (the platform's credential, Windlet.Api's `PlatformApiKey`, never in a file), `PlatformTenantId` (`platform-001`),
 `ReadingsExchange` (`windlet-readings`), `AlignSettleSeconds` (2: what happened just before the confirmation reaches the
 board, the read model, a moment late), `AlignAgainSeconds` (15), `NodeSilenceSeconds` (90), `StopGraceSeconds` (30),
-`QueueWaitSeconds` (900), `PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `CallSeconds` (25), `DispatchEnabled` (off: it
+`PulseFreshSeconds` (30), `ResendSeconds` (30), `RetrySeconds` (5), `CallSeconds` (25), `DispatchEnabled` (off: it
 decides and logs what it would send), `InvitationEmailsEnabled` (off), `InvitationEmailsPerDay` (200), `SupportEmailsPerDay` (200), `FundingDrawsEnabled` (off), `FundingDrawsPerDay` (10000), `ExpiryEnabled` (off), `ExpiriesPerDay` (10000). The KurrentDB and RabbitMQ connection strings are the flat `EVENTSTORE_LINK` and
 `BUS_LINK` every Windlet component is given, from the environment (the testbed's local ones in
 `appsettings.Development.json`, as every Windlet component has them). It refuses to start without the API, its

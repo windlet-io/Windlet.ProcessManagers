@@ -29,7 +29,7 @@ public class SettingsTests
         };
         Assert.That(settings.Problems(), Is.Empty);
         Assert.That(settings.ReadingsExchange, Is.EqualTo("windlet-readings"));
-        Assert.That(settings.Rules, Is.EqualTo(new MarketRules(TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(900), TimeSpan.FromSeconds(30))));
+        Assert.That(settings.Rules, Is.EqualTo(new MarketRules(TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30))));
         settings.AlignSettleSeconds = 0;
         Assert.That(settings.Problems(), Is.Empty, "the board read as soon as the subscription is confirmed");
         settings.AlignSettleSeconds = -1;

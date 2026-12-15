@@ -33,8 +33,6 @@ public sealed class MarketPmSettings
     public int NodeSilenceSeconds { get; set; } = 90;
     /// <summary>How long a node has to confirm a stop before the market ends the job itself.</summary>
     public int StopGraceSeconds { get; set; } = 30;
-    /// <summary>How long an order that names no DeadlineSeconds waits for a node before it fails.</summary>
-    public int QueueWaitSeconds { get; set; } = 900;
     /// <summary>How old the edge's pulse may be and still say the readings reach market-pm.</summary>
     public int PulseFreshSeconds { get; set; } = 30;
     /// <summary>How long a command sent is not sent again, and a device placed on stays held, while its event has not arrived.</summary>
@@ -62,8 +60,7 @@ public sealed class MarketPmSettings
     public int ExpiriesPerDay { get; set; } = 10_000;
 
     public MarketRules Rules => new(
-        TimeSpan.FromSeconds(NodeSilenceSeconds), TimeSpan.FromSeconds(StopGraceSeconds), TimeSpan.FromSeconds(QueueWaitSeconds),
-        TimeSpan.FromSeconds(PulseFreshSeconds));
+        TimeSpan.FromSeconds(NodeSilenceSeconds), TimeSpan.FromSeconds(StopGraceSeconds), TimeSpan.FromSeconds(PulseFreshSeconds));
 
     /// <summary>What is missing or out of range; the host refuses to start while any is.</summary>
     public IReadOnlyList<string> Problems()
@@ -79,7 +76,7 @@ public sealed class MarketPmSettings
         foreach (var (name, value) in new[]
                  {
                      ("AlignAgainSeconds", AlignAgainSeconds), ("NodeSilenceSeconds", NodeSilenceSeconds), ("StopGraceSeconds", StopGraceSeconds),
-                     ("QueueWaitSeconds", QueueWaitSeconds), ("PulseFreshSeconds", PulseFreshSeconds), ("ResendSeconds", ResendSeconds),
+                     ("PulseFreshSeconds", PulseFreshSeconds), ("ResendSeconds", ResendSeconds),
                      ("RetrySeconds", RetrySeconds), ("CallSeconds", CallSeconds)
                  })
             if (value < 1) problems.Add($"ProcessManager:{name} must be at least 1");

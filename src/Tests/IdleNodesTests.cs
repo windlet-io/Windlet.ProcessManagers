@@ -335,6 +335,17 @@ public class IdleNodesTests
     }
 
     [Test]
+    public void The_queue_wait_is_folded_as_a_set_from_its_event_and_read_off_the_board()
+    {
+        var state = new MarketState();
+        state.Load(Of() with { QueueWaitSeconds = 900 }, Now);
+        Assert.That(state.Snapshot(Pulse).QueueWaitSeconds, Is.EqualTo(900));
+        Assert.That(state.Apply(new MarketChange.QueueWait(3600), Now), Is.True);
+        Assert.That(state.Snapshot(Pulse).QueueWaitSeconds, Is.EqualTo(3600), "the decision follows the event at once, with no read (Windlet.Ui#278)");
+        Assert.That(state.Apply(new MarketChange.QueueWait(3600), Now), Is.False, "the same value again changes nothing");
+    }
+
+    [Test]
     public void The_idle_notice_is_folded_as_a_set_from_its_event_and_read_off_the_board()
     {
         var state = new MarketState();

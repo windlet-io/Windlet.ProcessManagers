@@ -30,7 +30,7 @@ public static class MarketTimes
         foreach (var order in board.Orders)
         {
             if (!order.Placed)
-                Due(order.WaitingSince + (order.DeadlineSeconds is { } wait ? TimeSpan.FromSeconds(wait) : rules.QueueWait));
+                Due(order.WaitingSince + TimeSpan.FromSeconds(board.QueueWaitSeconds ?? MarketDecisions.DefaultQueueWaitSeconds));
             else if (order.StoppingSince is { } stopping)
                 Due(stopping + rules.StopGrace + Past);
             else if (order.StartedAt is { } started && order.DeadlineSeconds is { } deadline)

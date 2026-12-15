@@ -27,8 +27,8 @@ public class MarketTimesTests
     [Test]
     public void A_queued_order_no_node_takes_fails_the_moment_its_wait_ends()
     {
-        Assert.That(DueThen(Of([Queued(deadline: 60)]), null), Is.EqualTo((Now.AddSeconds(50), "fail-job")));
-        Assert.That(DueThen(Of([Queued()]), null), Is.EqualTo((Now.AddSeconds(890), "fail-job")), "the market's wait when it names none");
+        Assert.That(DueThen(Of([Queued(deadline: 60)]) with { QueueWaitSeconds = 900 }, null), Is.EqualTo((Now.AddSeconds(890), "fail-job")), "the platform's wait, whatever its run limit");
+        Assert.That(DueThen(Of([Queued()]), null), Is.EqualTo((Now.AddSeconds(86390), "fail-job")), "a day when the platform names none");
     }
 
     [Test]
@@ -41,9 +41,9 @@ public class MarketTimesTests
     [Test]
     public void The_first_moment_is_named_and_nothing_past_or_never_due()
     {
-        var board = Of([Queued("o-1", deadline: 60), Queued("o-2", deadline: 20), Placed("o-3", started: Now.AddSeconds(-50))], [Node(heard: Now.AddSeconds(-5))]);
+        var board = Of([Queued("o-1"), Queued("o-2", queued: Now.AddSeconds(-50)), Placed("o-3", started: Now.AddSeconds(-50))], [Node(heard: Now.AddSeconds(-5))]) with { QueueWaitSeconds = 60 };
         Assert.That(MarketTimes.NextDue(board, Now, Trusted, Rules), Is.EqualTo(Now.AddSeconds(10)), "o-2's wait");
-        Assert.That(MarketTimes.NextDue(Of([Queued(deadline: 5)]), Now, null, Rules), Is.Null, "already due: decided now, not slept on");
+        Assert.That(MarketTimes.NextDue(Of([Queued(queued: Now.AddSeconds(-61))]) with { QueueWaitSeconds = 60 }, Now, null, Rules), Is.Null, "already due: decided now, not slept on");
         Assert.That(MarketTimes.NextDue(Of([Placed(started: Now)], [Node()]), Now, null, Rules), Is.Null, "no deadline, no stop: nothing the clock decides");
     }
 

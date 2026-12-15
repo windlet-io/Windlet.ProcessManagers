@@ -53,11 +53,11 @@ public class OfferPlacementTests
     [Test]
     public void An_order_that_accepts_no_card_takes_no_device_and_fails_once_its_wait_is_over()
     {
-        var bySize = Queued(memory: 24 * Gb, queued: Now.AddSeconds(-10), deadline: 600) with { Accepted = null };
+        var bySize = Queued(memory: 24 * Gb, queued: Now.AddSeconds(-10)) with { Accepted = null };
         var free = Rig("n-1", Device(name: Rtx4090));
 
         Assert.That(Decide(Of([bySize], [free])), Is.Empty, "an order by size, taken before Windlet.Ui#234, is placed nowhere");
-        var failed = Decide(Of([bySize with { QueuedAt = Now.AddSeconds(-600) }], [free])).Single();
+        var failed = Decide(Of([bySize with { QueuedAt = Now.AddSeconds(-600) }], [free]) with { QueueWaitSeconds = 600 }).Single();
         Assert.That((failed.Schema, failed.Data["Why"]!.GetValue<string>()), Is.EqualTo(("fail-job", MarketDecisions.NoNodeInTime)));
     }
 

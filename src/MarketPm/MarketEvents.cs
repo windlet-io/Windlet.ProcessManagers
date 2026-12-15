@@ -32,6 +32,8 @@ public abstract record MarketChange
     public sealed record IdleMailSettled(string TenantId, string Node, DateTime Since) : MarketChange;
     /// <summary>The platform's market.idle_node_seconds set (Windlet.Ui#204): how long a node is free before it is told idle; 0, never.</summary>
     public sealed record IdleNotice(int Seconds) : MarketChange;
+    /// <summary>The platform's market.queue_wait_seconds set (Windlet.Ui#278): how long an order waits for a node before it fails no-node-in-time.</summary>
+    public sealed record QueueWait(int Seconds) : MarketChange;
 }
 
 /// <summary>
@@ -51,9 +53,10 @@ public static class MarketEvents
     public static string SettingsStream(string platformTenantId) => $"WindletAccounting-ConfiguringPlatform-{platformTenantId}";
 
     public const string IdleNoticeSetting = "market.idle_node_seconds";
+    public const string QueueWaitSetting = "market.queue_wait_seconds";
 
     /// <summary>
-    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.idle_node_seconds, a string of digits (Windlet.Ui#204; one that is not is nothing, and what held holds); null for any other.
+    /// A platform setting market-pm decides by, from its PlatformSettingSetV1: market.idle_node_seconds (Windlet.Ui#204) or market.queue_wait_seconds (Windlet.Ui#278), a string of digits (one that is not is nothing, and what held holds); null for any other.
     /// </summary>
     private static MarketChange? Setting(ReadOnlySpan<byte> data)
     {
@@ -65,6 +68,9 @@ public static class MarketEvents
             {
                 IdleNoticeSetting => int.TryParse(Text(body.RootElement, "Value"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
                     ? new MarketChange.IdleNotice(seconds)
+                    : null,
+                QueueWaitSetting => int.TryParse(Text(body.RootElement, "Value"), NumberStyles.None, CultureInfo.InvariantCulture, out var wait) && wait > 0
+                    ? new MarketChange.QueueWait(wait)
                     : null,
                 _ => null
             };
