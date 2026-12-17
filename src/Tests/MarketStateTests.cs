@@ -25,6 +25,9 @@ public class MarketStateTests
         Assert.That(state.Apply(new MarketChange.OrderStarted("o-1", Now.AddSeconds(9)), Now), Is.False, "started once, when it first started");
         Assert.That(state.Apply(new MarketChange.OrderStopping("o-1", Now), Now), Is.True);
         Assert.That(state.Apply(new MarketChange.OrderStopping("o-1", Now), Now), Is.False);
+        Assert.That(state.Apply(new MarketChange.OrderHeld("o-1", "lab-n-1"), Now), Is.True);
+        Assert.That(state.Apply(new MarketChange.OrderHeld("o-1", "lab-n-1"), Now), Is.False, "held once");
+        Assert.That(state.Snapshot(Pulse).Orders.Single().HeldTo, Is.EqualTo("lab-n-1"));
 
         var order = state.Snapshot(Pulse).Orders.Single();
         Assert.That((order.NodeId, order.Device, order.StartedAt, order.StoppingSince), Is.EqualTo(("n-1", "gpu-0", (DateTime?)Now, (DateTime?)Now)));
@@ -233,7 +236,9 @@ public class MarketStateTests
         json["orders"]![0]!["port"] = 8080;
         json["nodes"]![0]!["job_land"] = true;
         json["orders"]![0]!["land"] = true;
+        json["orders"]![0]!["held_to"] = "lab-n-1";
         var board = Board.Parse(json.ToJsonString(), out _)!;
+        Assert.That(board.Orders[0].HeldTo, Is.EqualTo("lab-n-1"));
         Assert.That((board.Orders[0].ImageBytes, board.Nodes[0].ImageBoundBytes, board.Nodes[0].Draining), Is.EqualTo(((long?)9 * Gb, (long?)25 * Gb, true)));
         Assert.That((board.Orders[0].Network, board.Nodes[0].JobNetwork), Is.EqualTo(("sites", true)));
         Assert.That((board.Orders[0].Port, board.Nodes[0].JobPort), Is.EqualTo(((int?)8080, true)));

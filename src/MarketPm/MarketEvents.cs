@@ -13,6 +13,8 @@ public abstract record MarketChange
     /// <summary>Its node failed it before it started: queued again as this attempt, never to be placed on that node again.</summary>
     public sealed record OrderRequeued(string Order, string NodeId, int Attempt, DateTime At) : MarketChange;
     public sealed record OrderStopping(string Order, DateTime Since) : MarketChange;
+    /// <summary>The order is held to the node, by name, its account's store on a node's own disk is on.</summary>
+    public sealed record OrderHeld(string Order, string Node) : MarketChange;
     public sealed record OrderEnded(string Order, bool ExpectsOutput = false) : MarketChange;
     public sealed record OutputSettled(string Order) : MarketChange;
     public sealed record NodeRegistered(string NodeId, string TenantId, string Name) : MarketChange;
@@ -106,6 +108,7 @@ public static class MarketEvents
         ["OutputsStoredV3"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["OutputFailedV1"] = (id, _, _, _) => new MarketChange.OutputSettled(id),
         ["JobStoppingV1"] = (id, _, d, applies) => new MarketChange.OrderStopping(id, At(d, "AskedAt", applies)),
+        ["JobHeldToNodeV1"] = (id, _, d, _) => Text(d, "Node") is { } node ? new MarketChange.OrderHeld(id, node) : null,
         ["JobRequeuedV1"] = (id, _, d, applies) => Text(d, "NodeId") is { } node && Int(d, "Attempt") is { } attempt
             ? new MarketChange.OrderRequeued(id, node, attempt, At(d, "RequeuedAt", applies))
             : null,

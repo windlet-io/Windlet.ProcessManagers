@@ -176,6 +176,7 @@ public static class MarketDecisions
     /// onto a bigger device only once every smaller one that fits is taken. Devices of the same memory are taken in the board's order. Only a
     /// device whose reported name the order accepts takes it, placed as what it accepted; an order that accepts none (by size, taken before
     /// Windlet.Ui#234) takes no device. A node draining to upgrade itself takes none of it, nor does one the edge holds for its build's contract (Windlet.Ui#34).
+    /// An order held to a node, its account's store being on that node's own disk (Windlet.Ui#288), takes a device of that node alone.
     /// </summary>
     private static (BoardNode Node, string Device, string Offer)? FreeDevice(BoardOrder order, IEnumerable<BoardNode> up, HashSet<(string, string)> held, IReadOnlyDictionary<string, long> holding,
         IReadOnlyDictionary<string, long> disks)
@@ -183,7 +184,7 @@ public static class MarketDecisions
         if (order.Accepted is not { } accepted) return null;
         (BoardNode Node, string Device, string Offer)? best = null;
         var bestMemory = long.MaxValue;
-        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && string.Equals(n.TenantId, order.TenantId, StringComparison.Ordinal) && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
+        foreach (var node in up.Where(n => n.HoldsKey && n.OnMarket && string.Equals(n.TenantId, order.TenantId, StringComparison.Ordinal) && (order.HeldTo is null || string.Equals(n.Name, order.HeldTo, StringComparison.Ordinal)) && !n.Draining && !n.Held && !order.Tried(n.NodeId) && Fit.GivesNetwork(n, order.Network) && Fit.GivesPort(n, order.Port) && Fit.GivesLand(n, order.Land) && Fit.HoldsImage(n, order.ImageBytes) && Fit.GivesHostMemory(n, order.HostMemoryBytes, holding.GetValueOrDefault(n.NodeId)) && Fit.HasDisk(n, order.DiskBytes, disks.GetValueOrDefault(n.NodeId))))
             foreach (var device in node.Devices.OfType<JsonObject>())
             {
                 if (Fit.Id(device) is not { } id || Fit.IsBusy(device) || held.Contains((node.NodeId, id))) continue;

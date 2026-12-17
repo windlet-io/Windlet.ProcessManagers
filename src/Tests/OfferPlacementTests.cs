@@ -35,6 +35,19 @@ public class OfferPlacementTests
     }
 
     [Test]
+    public void An_order_held_to_the_node_its_store_is_on_goes_to_that_node_alone_however_good_a_fit_another_is()
+    {
+        var held = ByCard(Own4090) with { HeldTo = "lab-n-2" };
+        var better = Rig("n-1", Device(memory: 24 * Gb, name: Rtx4090));
+        var bigger = Rig("n-2", Device(memory: 48 * Gb, name: Rtx4090));
+
+        Assert.That(Where(Decide(Of([held], [better, bigger])).Single()), Is.EqualTo(("n-2", "gpu-0", (string?)BoardOffer.Own)), "the smaller card is another node's");
+        Assert.That(Decide(Of([held], [better])), Is.Empty, "its node is not up, so it waits");
+        var strangersOfThatName = Rig("n-2", Device(name: Rtx4090)) with { TenantId = "stranger" };
+        Assert.That(Decide(Of([held], [strangersOfThatName])), Is.Empty, "a node of that name on another account is not its");
+    }
+
+    [Test]
     public void The_smallest_card_that_holds_it_wins_and_a_name_matches_whatever_its_case_and_spaces()
     {
         var nodes = new[] { Rig("n-big", Device(memory: 48 * Gb, name: Rtx4090)), Rig("n-small", Device(memory: 24 * Gb, name: "  nvidia geforce rtx 4090 ")) };

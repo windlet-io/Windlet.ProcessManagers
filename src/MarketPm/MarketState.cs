@@ -95,6 +95,8 @@ public sealed class MarketState
                 return Change(s.Order, o => o.StartedAt is null ? o with { StartedAt = s.At } : o);
             case MarketChange.OrderStopping s:
                 return Change(s.Order, o => o with { StoppingSince = s.Since });
+            case MarketChange.OrderHeld h:
+                return Change(h.Order, o => o with { HeldTo = h.Node });
             case MarketChange.OrderRequeued r:
                 var failedOn = _orders.GetValueOrDefault(r.Order)?.NodeId;
                 if (!Change(r.Order, o => o.Attempt > r.Attempt || (o.Attempt == r.Attempt && o.NodeId != r.NodeId) ? o : o with

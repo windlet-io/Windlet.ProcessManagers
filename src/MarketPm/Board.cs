@@ -49,13 +49,14 @@ public sealed record BoardOffer(string Offer, IReadOnlyList<string> DeviceNames)
 /// A live order as get-market-board serves it: its account, its floors (its card's device memory, the job memory it holds of its node and
 /// its disk), the cards it accepts (null for an order by size, taken before Windlet.Ui#234, which no node takes), where it is placed and since when it runs or is asked to stop; once a node failed it before it started, its attempt, when it was queued
 /// again and the nodes that failed it (null when none), never placed on again; its image's layers as the platform's registry holds
-/// them (null for an image elsewhere), never placed on a node whose image bound is under it.
+/// them (null for an image elsewhere), never placed on a node whose image bound is under it; and the node it is held to (null when none), the one its
+/// account's store on a node's own disk is on, the only node it is placed on.
 /// </summary>
 public sealed record BoardOrder(
     string Order, string TenantId, DateTime QueuedAt, int? DeadlineSeconds, long MemoryBytes, string ComputeApi, string? ComputeVersion,
     string? NodeId, string? Device, DateTime? StartedAt, DateTime? StoppingSince, long? HostMemoryBytes = null, long? DiskBytes = null, DateTime? PlacedAt = null,
     int Attempt = 1, DateTime? RequeuedAt = null, IReadOnlySet<string>? TriedNodes = null, long? ImageBytes = null, string? Network = null, int? Port = null, bool Land = false,
-    IReadOnlyList<BoardOffer>? Accepted = null)
+    IReadOnlyList<BoardOffer>? Accepted = null, string? HeldTo = null)
 {
     public bool Placed => NodeId is not null;
     /// <summary>Since when it waits for a node: queued, or queued again after its node failed it.</summary>
@@ -141,7 +142,7 @@ public sealed record Board(IReadOnlyList<BoardOrder> Orders, IReadOnlyList<Board
         Value<int>(o, "deadline_seconds"), Value<long>(o, "memory_bytes") ?? 0, Text(o, "compute_api") ?? string.Empty, Text(o, "compute_version"),
         Text(o, "node_id"), Text(o, "device"), Date(o, "started_at"), Date(o, "stopping_since"), Value<long>(o, "host_memory_bytes"), Value<long>(o, "disk_bytes"), Date(o, "placed_at"),
         Value<int>(o, "attempt") ?? 1, Date(o, "requeued_at"), Tried(o["tried_nodes"]), Value<long>(o, "image_bytes"), Text(o, "network"), Value<int>(o, "port"), Value<bool>(o, "land") ?? false,
-        BoardOffer.Of(o["accepted"]));
+        BoardOffer.Of(o["accepted"]), Text(o, "held_to"));
 
     private static IReadOnlySet<string>? Tried(JsonNode? nodes) =>
         nodes is JsonArray { Count: > 0 } ids ? ids.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null).OfType<string>().ToHashSet(StringComparer.Ordinal) : null;
