@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Windlet.ProcessManagers.MarketPm;
 
-/// <summary>What placement reads of a node's reported device (best-peer's get-hardware-state shape).</summary>
+/// <summary>What placement reads of a node's reported device (windlet-node's get-hardware-state shape).</summary>
 public static class Fit
 {
     public static string? Id(JsonObject device) => Board.Text(device, "id");

@@ -83,7 +83,7 @@ public static class MarketEvents
 
     public const string OrderingPrefix = "WindletMarket-Ordering-";
     public const string HostingPrefix = "WindletMarket-Hosting-";
-    /// <summary>The facts a node reports that end its order (best-peer's), as the Synchroniser ends it on them.</summary>
+    /// <summary>The facts a node reports that end its order (windlet-node's), as the Synchroniser ends it on them.</summary>
     private static readonly HashSet<string> EndingFacts = new(StringComparer.Ordinal) { "JobFinished", "JobFailed", "JobStopped" };
 
     private delegate MarketChange? Handler(string id, string? tenant, JsonElement data, DateTime applies);

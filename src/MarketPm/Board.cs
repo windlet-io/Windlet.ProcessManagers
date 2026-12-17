@@ -65,7 +65,7 @@ public sealed record BoardOrder(
 }
 
 /// <summary>
-/// A node as get-market-board serves it: its state, whether it holds a key, when it was last heard, its latest devices (best-peer's
+/// A node as get-market-board serves it: its state, whether it holds a key, when it was last heard, its latest devices (windlet-node's
 /// get-hardware-state), the host memory its latest readings say its jobs share (null when they said none), its status on the
 /// market (onboarding, onboarded, open, closed, retired; null for a node registered on an account), its free disk and the most an
 /// order's image may take on it (each null when its readings said none), whether it offers an order a network, whether it offers one a port, whether it is draining to upgrade itself, and whether the edge holds it for a build
